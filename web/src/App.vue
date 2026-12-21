@@ -933,11 +933,11 @@ function maskReviewer(createdBy: string): string {
               <span aria-hidden="true">★</span>
             </button>
             <span class="star-text" data-testid="star-text">
-              {{ displayedStars ? `${displayedStars} of 5` : 'Click a star to rate' }}
+              {{ displayedStars ? `${displayedStars} of 5` : 'Tap a star to rate' }}
             </span>
           </div>
           <small class="hint">
-            Hover to preview the stars — clicking a star saves your rating straight away.
+            Hover or tap a star to preview — picking one saves your rating straight away.
           </small>
         </div>
         <div class="field">

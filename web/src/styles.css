@@ -770,7 +770,44 @@ h1 {
     align-items: stretch;
   }
 
+  /* the chips scroll sideways, so the beers are not a screen and a half down the page.
+     A fieldset's min-inline-size is min-content by default: without the reset the nowrap
+     row would widen the whole page instead of scrolling inside it. */
+  .facet-group {
+    min-inline-size: 0;
+  }
+
+  .facet-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .facet-chips::-webkit-scrollbar {
+    display: none;
+  }
+
   .facet-chip {
+    flex: 0 0 auto;
+    min-height: 44px;
+    scroll-snap-align: start;
+  }
+
+  /* 44px is the smallest comfortable finger target */
+  .star-button {
+    padding: 6px 5px;
+  }
+
+  .pager .p-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .search-form .p-inputtext,
+  .field-row .p-inputtext {
     min-height: 44px;
   }
 
