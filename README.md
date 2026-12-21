@@ -371,10 +371,7 @@ Read [AI-USAGE.md](AI-USAGE.md) — or the human-readable [AI-USAGE.pdf](web/pub
 that is served at `/AI-USAGE.pdf` on the live site. It covers what AI tools were used,
 where, and what was checked, changed or rejected.
 
-The Easter egg: [EASTER-EGG.md](EASTER-EGG.md) — what the session actually cost. 58 minutes of
-work after subtracting the gaps between prompts, 120.2 million tokens (99.7% of them prompt-cache
-hits), **66 cents** on DeepSeek V4.1 Flash, and what the same workload would have cost on the
-top models of OpenAI, Anthropic, Google and xAI.
+Easter egg, if you are in the repo: [EASTER-EGG.md](EASTER-EGG.md).
 
 ## Repository
 
