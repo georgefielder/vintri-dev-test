@@ -262,7 +262,8 @@ test/
   app.test.ts           wiring, error shape, security headers, SPA serving
   e2e.test.mjs          Playwright browser smoke
 scripts/                build-ai-usage-pdf.mjs (AI-USAGE.md → web/public/AI-USAGE.pdf)
-web/                    Vue 3 + Vite + PrimeVue v4 front end (bonus)
+web/                    Vue 3 + Vite + PrimeVue v4 front end (bonus) — src/pipeScene.ts is the
+                        live three.js pipeline backdrop; public/pipe-plate.svg is its still plate
 deploy/                 systemd unit, Caddy block, deploy script, take-down list
 ```
 
@@ -401,8 +402,6 @@ carries the take-down instruction (after the Vintri evaluation, or by 31 January
 Read [AI-USAGE.md](AI-USAGE.md) — or the human-readable [AI-USAGE.pdf](web/public/AI-USAGE.pdf)
 that is served at `/AI-USAGE.pdf` on the live site. It covers what AI tools were used,
 where, and what was checked, changed or rejected.
-
-Easter egg, if you are in the repo: [EASTER-EGG.md](EASTER-EGG.md).
 
 ## Repository
 

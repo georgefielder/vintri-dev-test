@@ -147,6 +147,31 @@ test('loads with the about/privacy section first, no Node.js branding and no ana
   assert.deepEqual(externalRequests, []);
 });
 
+test('paints the live pipeline backdrop when motion is allowed, and leaves the still plate otherwise', async (t) => {
+  if (!browser) return t.skip(skipReason);
+
+  // This session's shared context emulates reduced motion, so the canvas stays off there.
+  assert.equal(
+    await page.locator('.pipe-canvas.is-on').count(),
+    0,
+    'reduced motion keeps the still plate and no live canvas',
+  );
+
+  const context = await browser.newContext({ reducedMotion: 'no-preference' });
+  const moving = await context.newPage();
+  try {
+    await moving.goto(TARGET, { waitUntil: 'load' });
+    await moving.waitForFunction(
+      () => document.querySelector('.pipe-canvas')?.classList.contains('is-on'),
+      null,
+      { timeout: 20_000 },
+    );
+    assert.equal(await moving.locator('.backdrop').count(), 1);
+  } finally {
+    await context.close();
+  }
+});
+
 test('loads all 415 beers, with a thumbnail, tags and parenthesised facet counts', async (t) => {
   if (!browser) return t.skip(skipReason);
 

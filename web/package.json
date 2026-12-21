@@ -14,9 +14,11 @@
     "@primevue/themes": "^4.5.4",
     "primeicons": "^8.1.0",
     "primevue": "^4.5.5",
+    "three": "^0.180.0",
     "vue": "^3.5.48"
   },
   "devDependencies": {
+    "@types/three": "^0.180.0",
     "@vitejs/plugin-vue": "^6.1.2",
     "typescript": "~5.9.3",
     "vite": "^8.4.5",

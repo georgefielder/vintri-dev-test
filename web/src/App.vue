@@ -153,8 +153,24 @@ function onEmailInput(): void {
   }
 }
 
+const pipeCanvas = ref<HTMLCanvasElement | null>(null);
+
 onMounted(() => {
   if (emailValid.value) void loadCatalogue();
+
+  const idle =
+    window.requestIdleCallback?.bind(window) ??
+    ((fn: () => void) => window.setTimeout(fn, 1200));
+  const bootBackdrop = () => {
+    const canvas = pipeCanvas.value;
+    if (!canvas) return;
+    // dynamic, so three.js is a chunk loaded after the page rather than part of the page
+    idle(() => {
+      void import('./pipeScene').then(({ startPipeScene }) => startPipeScene(canvas));
+    }, { timeout: 2500 });
+  };
+  if (document.readyState === 'complete') bootBackdrop();
+  else window.addEventListener('load', bootBackdrop, { once: true });
 });
 
 const allBeers = computed<CatalogueBeer[]>(() => catalogue.value?.beers ?? []);
@@ -499,6 +515,10 @@ function maskReviewer(createdBy: string): string {
 
 <template>
   <div class="site">
+    <div class="backdrop" aria-hidden="true">
+      <canvas ref="pipeCanvas" class="pipe-canvas"></canvas>
+    </div>
+
     <header class="top">
       <a class="brand" href="/">
         <span class="mark" aria-hidden="true"><BrandMark /></span>
