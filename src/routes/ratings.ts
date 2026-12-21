@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { HttpError } from '../errors.js';
 import type { PunkApiClient } from '../punkapi.js';
 import type { AppStore } from '../store.js';
+import { handle } from './handle.js';
 
 export interface RatingsRouterDeps {
   store: Pick<AppStore, 'addRating' | 'listRatings'>;
@@ -9,8 +10,8 @@ export interface RatingsRouterDeps {
   clock?: () => Date;
 }
 
-function parseBeerId(raw: string | undefined): number {
-  if (raw === undefined || !/^\d+$/.test(raw)) {
+function parseBeerId(raw: unknown): number {
+  if (typeof raw !== 'string' || !/^\d+$/.test(raw)) {
     throw new HttpError(400, 'INVALID_BEER_ID', 'The beer id must be a positive integer.');
   }
   const id = Number(raw);
@@ -59,6 +60,13 @@ function validateRatingBody(body: unknown): ValidatedRating {
   return { rating, comments: cleanComments };
 }
 
+/** Mean of the scores, rounded to two decimals; null when nothing has been rated. */
+function averageRating(scores: number[]): number | null {
+  if (scores.length === 0) return null;
+  const sum = scores.reduce((total, score) => total + score, 0);
+  return Math.round((sum / scores.length) * 100) / 100;
+}
+
 export interface RatingsSummaryRouterDeps {
   store: Pick<AppStore, 'ratingTotals' | 'userRatings'>;
 }
@@ -72,8 +80,9 @@ export interface RatingsSummaryRouterDeps {
 export function createRatingsSummaryRouter(deps: RatingsSummaryRouterDeps): Router {
   const router = Router();
 
-  router.get('/summary', (req, res, next) => {
-    try {
+  router.get(
+    '/summary',
+    handle((req, res) => {
       const totals = deps.store.ratingTotals();
       const mineByBeer = new Map<number, number>();
       if (req.xUser !== undefined) {
@@ -89,10 +98,8 @@ export function createRatingsSummaryRouter(deps: RatingsSummaryRouterDeps): Rout
           myRating: mineByBeer.get(total.beerId) ?? null,
         })),
       });
-    } catch (error) {
-      next(error);
-    }
-  });
+    }),
+  );
 
   return router;
 }
@@ -108,23 +115,23 @@ export function createRatingsRouter(deps: RatingsRouterDeps): Router {
   const router = Router();
   const clock = deps.clock ?? (() => new Date());
 
-  router.get('/:id/ratings', (req, res, next) => {
-    try {
+  router.get(
+    '/:id/ratings',
+    handle((req, res) => {
       const beerId = parseBeerId(req.params.id);
       const ratings = deps.store.listRatings(beerId);
-      const average =
-        ratings.length === 0
-          ? null
-          : Math.round((ratings.reduce((sum, r) => sum + r.rating, 0) / ratings.length) * 100) /
-            100;
-      res.json({ beerId, count: ratings.length, average, ratings });
-    } catch (error) {
-      next(error);
-    }
-  });
+      res.json({
+        beerId,
+        count: ratings.length,
+        average: averageRating(ratings.map((r) => r.rating)),
+        ratings,
+      });
+    }),
+  );
 
-  router.post('/:id/ratings', async (req, res, next) => {
-    try {
+  router.post(
+    '/:id/ratings',
+    handle(async (req, res) => {
       const beerId = parseBeerId(req.params.id);
       const { rating, comments } = validateRatingBody(req.body);
 
@@ -151,10 +158,8 @@ export function createRatingsRouter(deps: RatingsRouterDeps): Router {
       });
 
       res.status(201).json(record);
-    } catch (error) {
-      next(error);
-    }
-  });
+    }),
+  );
 
   return router;
 }

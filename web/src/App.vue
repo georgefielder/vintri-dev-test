@@ -18,7 +18,6 @@ import type {
   BeerRatingSummary,
   CatalogueBeer,
   CatalogueResponse,
-  FacetValue,
   RatingRecord,
   RatingsResponse,
 } from './types';
@@ -33,9 +32,30 @@ const storedEmail =
   typeof window !== 'undefined' ? window.localStorage.getItem(STORAGE_KEY) ?? '' : '';
 const email = ref(storedEmail);
 const query = ref('');
+const FACET_GROUPS = [
+  { key: 'style', label: 'Style' },
+  { key: 'strength', label: 'Strength' },
+  { key: 'era', label: 'First brewed' },
+] as const;
+
+type FacetGroupKey = (typeof FACET_GROUPS)[number]['key'];
+
 const selectedStyles = ref<string[]>([]);
 const selectedStrengths = ref<string[]>([]);
 const selectedEras = ref<string[]>([]);
+
+/** The three category groups behave identically — they differ only by the beer field they read. */
+const selections: Record<FacetGroupKey, Ref<string[]>> = {
+  style: selectedStyles,
+  strength: selectedStrengths,
+  era: selectedEras,
+};
+
+function beerFacetValues(beer: CatalogueBeer, group: FacetGroupKey): string[] {
+  if (group === 'style') return beer.categories.style;
+  return [group === 'strength' ? beer.categories.strength : beer.categories.era];
+}
+
 const page = ref(1);
 
 const catalogue = ref<CatalogueResponse | null>(null);
@@ -54,6 +74,14 @@ const ratingSummaries = ref<Record<number, BeerRatingSummary>>({});
 
 const emailValid = computed(() => EMAIL_PATTERN.test(email.value.trim()));
 
+function notify(severity: 'success' | 'error', summary: string, detail: string, life: number): void {
+  toast.add({ severity, summary, detail, life });
+}
+
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message.length > 0 ? error.message : fallback;
+}
+
 function saveEmail(): void {
   if (typeof window !== 'undefined') {
     window.localStorage.setItem(STORAGE_KEY, email.value);
@@ -70,8 +98,7 @@ async function loadCatalogue(): Promise<void> {
     catalogueCache.value = result.cache;
     void loadRatingSummary();
   } catch (error) {
-    catalogueError.value =
-      error instanceof Error ? error.message : 'Could not load the catalogue.';
+    catalogueError.value = errorMessage(error, 'Could not load the catalogue.');
   } finally {
     catalogueLoading.value = false;
   }
@@ -189,46 +216,13 @@ function countMatchedWords(words: string[], stems: string[]): number {
   return count;
 }
 
-function passesFacets(beer: CatalogueBeer): boolean {
-  if (
-    selectedStyles.value.length > 0 &&
-    !beer.categories.style.some((style) => selectedStyles.value.includes(style))
-  ) {
-    return false;
-  }
-  if (
-    selectedStrengths.value.length > 0 &&
-    !selectedStrengths.value.includes(beer.categories.strength)
-  ) {
-    return false;
-  }
-  if (selectedEras.value.length > 0 && !selectedEras.value.includes(beer.categories.era)) {
-    return false;
-  }
-  return true;
-}
-
-function passesFacetsExcept(beer: CatalogueBeer, except: 'style' | 'strength' | 'era'): boolean {
-  if (
-    except !== 'style' &&
-    selectedStyles.value.length > 0 &&
-    !beer.categories.style.some((style) => selectedStyles.value.includes(style))
-  ) {
-    return false;
-  }
-  if (
-    except !== 'strength' &&
-    selectedStrengths.value.length > 0 &&
-    !selectedStrengths.value.includes(beer.categories.strength)
-  ) {
-    return false;
-  }
-  if (
-    except !== 'era' &&
-    selectedEras.value.length > 0 &&
-    !selectedEras.value.includes(beer.categories.era)
-  ) {
-    return false;
+function passesFacets(beer: CatalogueBeer, except?: FacetGroupKey): boolean {
+  for (const { key } of FACET_GROUPS) {
+    if (key === except) continue;
+    const chosen = selections[key].value;
+    if (chosen.length === 0) continue;
+    const values = beerFacetValues(beer, key);
+    if (!values.some((value) => chosen.includes(value))) return false;
   }
   return true;
 }
@@ -256,8 +250,8 @@ const searchResult = computed<SearchOutcome>(() => {
 
 const filteredBeers = computed(() => searchResult.value.beers);
 const searchFallback = computed(() => tokens.value.length > 0 && searchResult.value.mode === 'any');
-const hasFacetFilters = computed(
-  () => selectedStyles.value.length + selectedStrengths.value.length + selectedEras.value.length > 0,
+const hasFacetFilters = computed(() =>
+  FACET_GROUPS.some(({ key }) => selections[key].value.length > 0),
 );
 const hasFilters = computed(() => query.value.trim().length > 0 || hasFacetFilters.value);
 
@@ -318,22 +312,11 @@ function goToPage(next: number): void {
   page.value = Math.min(Math.max(1, next), pageCount.value);
 }
 
-function toggleIn(list: Ref<string[]>, value: string): void {
+function toggleFacet(group: FacetGroupKey, value: string): void {
+  const list = selections[group];
   list.value = list.value.includes(value)
     ? list.value.filter((item) => item !== value)
     : [...list.value, value];
-}
-
-function toggleStyle(value: string): void {
-  toggleIn(selectedStyles, value);
-}
-
-function toggleStrength(value: string): void {
-  toggleIn(selectedStrengths, value);
-}
-
-function toggleEra(value: string): void {
-  toggleIn(selectedEras, value);
 }
 
 function clearSearch(): void {
@@ -342,50 +325,97 @@ function clearSearch(): void {
 
 function clearAll(): void {
   query.value = '';
-  selectedStyles.value = [];
-  selectedStrengths.value = [];
-  selectedEras.value = [];
+  for (const { key } of FACET_GROUPS) selections[key].value = [];
 }
 
 function useToken(term: string): void {
   query.value = term;
 }
 
-const styleFacet = computed<FacetValue[]>(() => catalogue.value?.facets.style ?? []);
-const strengthFacet = computed<FacetValue[]>(() => catalogue.value?.facets.strength ?? []);
-const eraFacet = computed<FacetValue[]>(() => catalogue.value?.facets.era ?? []);
-
-function countFacetValues(group: 'style' | 'strength' | 'era'): Map<string, number> {
+/** How many beers each value of one group would leave, ignoring that group's own choice. */
+function countFacetValues(group: FacetGroupKey): Map<string, number> {
   const stems = searchStems.value;
-  let pool = searchable.value.filter(({ beer }) => passesFacetsExcept(beer, group));
+  let pool = searchable.value.filter(({ beer }) => passesFacets(beer, group));
 
   if (stems.length > 0) {
     const every = pool.filter(({ words }) => wordsMatch(words, stems));
-    pool = every.length > 0 ? every : pool.filter(({ words }) => countMatchedWords(words, stems) > 0);
+    pool =
+      every.length > 0 ? every : pool.filter(({ words }) => countMatchedWords(words, stems) > 0);
   }
 
   const counts = new Map<string, number>();
   for (const { beer } of pool) {
-    if (group === 'style') {
-      for (const style of beer.categories.style) {
-        counts.set(style, (counts.get(style) ?? 0) + 1);
-      }
-    } else if (group === 'strength') {
-      counts.set(beer.categories.strength, (counts.get(beer.categories.strength) ?? 0) + 1);
-    } else {
-      counts.set(beer.categories.era, (counts.get(beer.categories.era) ?? 0) + 1);
+    for (const value of beerFacetValues(beer, group)) {
+      counts.set(value, (counts.get(value) ?? 0) + 1);
     }
   }
   return counts;
 }
 
-const styleCounts = computed(() => countFacetValues('style'));
-const strengthCounts = computed(() => countFacetValues('strength'));
-const eraCounts = computed(() => countFacetValues('era'));
-
-function countFor(counts: Map<string, number>, value: string): number {
-  return counts.get(value) ?? 0;
+interface FacetChip {
+  value: string;
+  count: number;
+  active: boolean;
 }
+
+interface FacetGroupView {
+  key: FacetGroupKey;
+  label: string;
+  chips: FacetChip[];
+}
+
+const facetGroups = computed<FacetGroupView[]>(() =>
+  FACET_GROUPS.map(({ key, label }) => {
+    const counts = countFacetValues(key);
+    const chosen = selections[key].value;
+    return {
+      key,
+      label,
+      chips: (catalogue.value?.facets[key] ?? []).map((facet) => ({
+        value: facet.value,
+        count: counts.get(facet.value) ?? 0,
+        active: chosen.includes(facet.value),
+      })),
+    };
+  }),
+);
+
+interface ActiveFilterChip {
+  key: string;
+  testId: string;
+  label: string;
+  ariaLabel: string;
+  remove: () => void;
+}
+
+const activeFilters = computed<ActiveFilterChip[]>(() => {
+  const chips: ActiveFilterChip[] = [];
+  const search = query.value.trim();
+
+  if (search.length > 0) {
+    chips.push({
+      key: 'search',
+      testId: 'filter-chip-search',
+      label: `search “${search}”`,
+      ariaLabel: `Remove the search for ${search}`,
+      remove: clearSearch,
+    });
+  }
+
+  for (const { key, label } of FACET_GROUPS) {
+    for (const value of selections[key].value) {
+      chips.push({
+        key: `${key}-${value}`,
+        testId: `filter-chip-${key}-${value}`,
+        label: `${label.toLowerCase()}: ${value}`,
+        ariaLabel: `Remove the ${value} ${label.toLowerCase()} filter`,
+        remove: () => toggleFacet(key, value),
+      });
+    }
+  }
+
+  return chips;
+});
 
 async function openRate(beer: CatalogueBeer): Promise<void> {
   selectedBeer.value = beer;
@@ -420,12 +450,7 @@ function newAverage(ratings: RatingRecord[]): number | null {
 async function submitRating(): Promise<void> {
   if (!selectedBeer.value) return;
   if (!emailValid.value) {
-    toast.add({
-      severity: 'error',
-      summary: 'x-user required',
-      detail: 'Enter a valid email address first.',
-      life: 4000,
-    });
+    notify('error', 'x-user required', 'Enter a valid email address first.', 4000);
     return;
   }
   if (
@@ -434,12 +459,7 @@ async function submitRating(): Promise<void> {
     ratingValue.value < 1 ||
     ratingValue.value > 5
   ) {
-    toast.add({
-      severity: 'error',
-      summary: 'Invalid rating',
-      detail: 'Click one of the stars to choose a score from 1 to 5.',
-      life: 4000,
-    });
+    notify('error', 'Invalid rating', 'Click one of the stars to choose a score from 1 to 5.', 4000);
     return;
   }
 
@@ -451,12 +471,7 @@ async function submitRating(): Promise<void> {
       comments.value,
       email.value.trim(),
     );
-    toast.add({
-      severity: 'success',
-      summary: 'Rating saved',
-      detail: `${selectedBeer.value.name} rated ${record.rating}/5.`,
-      life: 3000,
-    });
+    notify('success', 'Rating saved', `${selectedBeer.value.name} rated ${record.rating}/5.`, 3000);
     if (ratingsSummary.value) {
       const ratings = [...ratingsSummary.value.ratings, record];
       ratingsSummary.value = {
@@ -471,12 +486,7 @@ async function submitRating(): Promise<void> {
     rateDialogOpen.value = false;
     void loadRatingSummary();
   } catch (error) {
-    toast.add({
-      severity: 'error',
-      summary: 'Could not save rating',
-      detail: error instanceof Error ? error.message : 'The request failed.',
-      life: 5000,
-    });
+    notify('error', 'Could not save rating', errorMessage(error, 'The request failed.'), 5000);
   } finally {
     submitting.value = false;
   }
@@ -638,56 +648,20 @@ function maskReviewer(createdBy: string): string {
           </form>
 
           <div class="filters">
-            <fieldset class="facet-group">
-              <legend>Style</legend>
+            <fieldset v-for="group in facetGroups" :key="group.key" class="facet-group">
+              <legend>{{ group.label }}</legend>
               <div class="facet-chips">
                 <button
-                  v-for="facet in styleFacet"
-                  :key="facet.value"
+                  v-for="chip in group.chips"
+                  :key="chip.value"
                   type="button"
                   class="facet-chip"
-                  :class="{ active: selectedStyles.includes(facet.value) }"
-                  :aria-pressed="selectedStyles.includes(facet.value)"
-                  :data-testid="'facet-style-' + facet.value"
-                  @click="toggleStyle(facet.value)"
+                  :class="{ active: chip.active }"
+                  :aria-pressed="chip.active"
+                  :data-testid="`facet-${group.key}-${chip.value}`"
+                  @click="toggleFacet(group.key, chip.value)"
                 >
-                  {{ facet.value }} <span class="facet-count">({{ countFor(styleCounts, facet.value) }})</span>
-                </button>
-              </div>
-            </fieldset>
-
-            <fieldset class="facet-group">
-              <legend>Strength</legend>
-              <div class="facet-chips">
-                <button
-                  v-for="facet in strengthFacet"
-                  :key="facet.value"
-                  type="button"
-                  class="facet-chip"
-                  :class="{ active: selectedStrengths.includes(facet.value) }"
-                  :aria-pressed="selectedStrengths.includes(facet.value)"
-                  :data-testid="'facet-strength-' + facet.value"
-                  @click="toggleStrength(facet.value)"
-                >
-                  {{ facet.value }} <span class="facet-count">({{ countFor(strengthCounts, facet.value) }})</span>
-                </button>
-              </div>
-            </fieldset>
-
-            <fieldset class="facet-group">
-              <legend>First brewed</legend>
-              <div class="facet-chips">
-                <button
-                  v-for="facet in eraFacet"
-                  :key="facet.value"
-                  type="button"
-                  class="facet-chip"
-                  :class="{ active: selectedEras.includes(facet.value) }"
-                  :aria-pressed="selectedEras.includes(facet.value)"
-                  :data-testid="'facet-era-' + facet.value"
-                  @click="toggleEra(facet.value)"
-                >
-                  {{ facet.value }} <span class="facet-count">({{ countFor(eraCounts, facet.value) }})</span>
+                  {{ chip.value }} <span class="facet-count">({{ chip.count }})</span>
                 </button>
               </div>
             </fieldset>
@@ -715,47 +689,15 @@ function maskReviewer(createdBy: string): string {
           <div v-if="hasFilters" class="filter-summary" data-testid="filter-summary">
             <span class="filter-summary-label">Filtering by</span>
             <button
-              v-if="query.trim()"
+              v-for="chip in activeFilters"
+              :key="chip.key"
               type="button"
               class="filter-chip"
-              data-testid="filter-chip-search"
-              :aria-label="`Remove the search for ${query.trim()}`"
-              @click="clearSearch"
+              :data-testid="chip.testId"
+              :aria-label="chip.ariaLabel"
+              @click="chip.remove()"
             >
-              search “{{ query.trim() }}” <span aria-hidden="true">×</span>
-            </button>
-            <button
-              v-for="style in selectedStyles"
-              :key="'filter-style-' + style"
-              type="button"
-              class="filter-chip"
-              :data-testid="'filter-chip-style-' + style"
-              :aria-label="`Remove the ${style} style filter`"
-              @click="toggleStyle(style)"
-            >
-              style: {{ style }} <span aria-hidden="true">×</span>
-            </button>
-            <button
-              v-for="strength in selectedStrengths"
-              :key="'filter-strength-' + strength"
-              type="button"
-              class="filter-chip"
-              :data-testid="'filter-chip-strength-' + strength"
-              :aria-label="`Remove the ${strength} strength filter`"
-              @click="toggleStrength(strength)"
-            >
-              strength: {{ strength }} <span aria-hidden="true">×</span>
-            </button>
-            <button
-              v-for="era in selectedEras"
-              :key="'filter-era-' + era"
-              type="button"
-              class="filter-chip"
-              :data-testid="'filter-chip-era-' + era"
-              :aria-label="`Remove the ${era} first-brewed filter`"
-              @click="toggleEra(era)"
-            >
-              first brewed: {{ era }} <span aria-hidden="true">×</span>
+              {{ chip.label }} <span aria-hidden="true">×</span>
             </button>
             <Button
               label="Clear all"

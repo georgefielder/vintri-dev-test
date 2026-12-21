@@ -237,11 +237,14 @@ src/
   config.ts             Environment parsing — fails fast on a bad number
   punkapi.ts            Punk API v3 client: pagination, field projection, upstream error mapping
   cache.ts              BeerCache over memory-cache + normalised cache key
+  memoryCache.ts        Typed memory-cache wrapper — one instance per cache, shared by
+                        cache.ts and catalogue.ts
   categories.ts         Style / strength / era derivation and facet building
   imagePaths.ts         /beer-images/:id.webp path building and parsing
   catalogue.ts          Whole-catalogue service with its own cache + in-flight coalescing
   store.ts              node:sqlite store: ratings and request_log tables
   middleware/xUser.ts   Task 3 middleware module
+  routes/handle.ts      Route wrapper: one try/catch that forwards a throw to the error handler
   routes/beers.ts       Task 1 + Task 5 endpoint, and GET /api/beers/catalog
   routes/ratings.ts     Task 2 endpoint and GET /api/ratings/summary
   routes/images.ts      Beer thumbnails: proxy Punk API's image, resize, cache

@@ -4,7 +4,8 @@ export function beerImageUrl(beerId: number): string {
 }
 
 /** Returns the beer id for a `12.webp` filename, or null when it is not one. */
-export function parseBeerImageFile(file: string): number | null {
+export function parseBeerImageFile(file: unknown): number | null {
+  if (typeof file !== 'string') return null;
   const match = /^(\d+)\.webp$/.exec(file);
   if (match === null) return null;
   const beerId = Number(match[1]);

@@ -76,15 +76,26 @@ export function createPunkApiClient(options: PunkApiClientOptions = {}): PunkApi
   const maxPages = options.maxPages ?? 20;
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
 
-  async function request(url: URL): Promise<Response> {
+  async function fetchUpstream(url: URL, accept: string): Promise<Response> {
     try {
       return await fetchImpl(url, {
-        headers: { accept: 'application/json' },
+        headers: { accept },
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       throw new HttpError(502, 'UPSTREAM_UNAVAILABLE', `Could not reach the Punk API: ${detail}`);
+    }
+  }
+
+  /** A non-2xx answer is the upstream's fault, so it becomes a 502 with context. */
+  function ensureOk(response: Response, context: string): void {
+    if (!response.ok) {
+      throw new HttpError(
+        502,
+        'UPSTREAM_ERROR',
+        `Punk API returned HTTP ${response.status} ${context}.`,
+      );
     }
   }
 
@@ -102,14 +113,8 @@ export function createPunkApiClient(options: PunkApiClientOptions = {}): PunkApi
         url.searchParams.set(key, value);
       }
 
-      const response = await request(url);
-      if (!response.ok) {
-        throw new HttpError(
-          502,
-          'UPSTREAM_ERROR',
-          `Punk API returned HTTP ${response.status} for the beer request.`,
-        );
-      }
+      const response = await fetchUpstream(url, 'application/json');
+      ensureOk(response, 'for the beer request');
 
       const payload = await readJson(response);
       if (!Array.isArray(payload)) {
@@ -138,16 +143,10 @@ export function createPunkApiClient(options: PunkApiClientOptions = {}): PunkApi
       if (!Number.isInteger(id) || id < 1) return false;
 
       const url = new URL(`${baseUrl}/beers/${id}`);
-      const response = await request(url);
+      const response = await fetchUpstream(url, 'application/json');
 
       if (response.status === 404 || response.status === 422) return false;
-      if (!response.ok) {
-        throw new HttpError(
-          502,
-          'UPSTREAM_ERROR',
-          `Punk API returned HTTP ${response.status} while checking beer ${id}.`,
-        );
-      }
+      ensureOk(response, `while checking beer ${id}`);
       return true;
     },
 
@@ -157,25 +156,8 @@ export function createPunkApiClient(options: PunkApiClientOptions = {}): PunkApi
       }
 
       const url = new URL(`${baseUrl}/images/${filename}`);
-      let response: Response;
-      try {
-        response = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) });
-      } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
-        throw new HttpError(
-          502,
-          'UPSTREAM_UNAVAILABLE',
-          `Could not reach the Punk API image host: ${detail}`,
-        );
-      }
-
-      if (!response.ok) {
-        throw new HttpError(
-          502,
-          'UPSTREAM_ERROR',
-          `Punk API returned HTTP ${response.status} for the beer image.`,
-        );
-      }
+      const response = await fetchUpstream(url, 'image/*');
+      ensureOk(response, 'for the beer image');
 
       return {
         contentType: response.headers.get('content-type') ?? 'image/png',

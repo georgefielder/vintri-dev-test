@@ -1,17 +1,7 @@
-import { createRequire } from 'node:module';
 import { buildFacets, categoriseBeer } from './categories.js';
+import { createMemoryCache } from './memoryCache.js';
 import type { CatalogueResponse } from './types.js';
 import type { PunkApiClient } from './punkapi.js';
-
-interface MemoryCacheInstance {
-  get(key: string): unknown;
-  put(key: string, value: unknown, time?: number): unknown;
-}
-
-const require = createRequire(import.meta.url);
-const memoryCacheModule = require('memory-cache') as {
-  Cache: new () => MemoryCacheInstance;
-};
 
 export interface CatalogueResult {
   catalogue: CatalogueResponse;
@@ -36,15 +26,9 @@ const CATALOGUE_KEY = 'catalogue:v1';
  * once, derives its categories, and caches the result for longer than a search.
  */
 export function createCatalogueService(deps: CatalogueServiceDeps): CatalogueService {
-  const ttlMs = deps.ttlMs ?? 600_000;
-  const cache = new memoryCacheModule.Cache();
+  const cache = createMemoryCache<CatalogueResponse>(deps.ttlMs ?? 600_000);
   let inFlight: Promise<CatalogueResponse> | null = null;
   const imageFileByBeerId = new Map<number, string>();
-
-  function cachedCatalogue(): CatalogueResponse | null {
-    const cached = cache.get(CATALOGUE_KEY);
-    return cached === null || cached === undefined ? null : (cached as CatalogueResponse);
-  }
 
   async function fetchCatalogue(): Promise<CatalogueResponse> {
     if (inFlight === null) {
@@ -61,7 +45,7 @@ export function createCatalogueService(deps: CatalogueServiceDeps): CatalogueSer
             beers,
             facets: buildFacets(beers),
           };
-          cache.put(CATALOGUE_KEY, catalogue, ttlMs);
+          cache.put(CATALOGUE_KEY, catalogue);
           return catalogue;
         } finally {
           inFlight = null;
@@ -73,14 +57,14 @@ export function createCatalogueService(deps: CatalogueServiceDeps): CatalogueSer
 
   return {
     async getCatalogue() {
-      const cached = cachedCatalogue();
-      if (cached !== null) return { catalogue: cached, cache: 'HIT' };
+      const cached = cache.get(CATALOGUE_KEY);
+      if (cached !== undefined) return { catalogue: cached, cache: 'HIT' };
       const catalogue = await fetchCatalogue();
       return { catalogue, cache: 'MISS' };
     },
 
     async getBeerImage(beerId) {
-      if (cachedCatalogue() === null) await fetchCatalogue();
+      if (cache.get(CATALOGUE_KEY) === undefined) await fetchCatalogue();
       const filename = imageFileByBeerId.get(beerId);
       if (filename === undefined) return null;
       return deps.punkApi.fetchBeerImage(filename);

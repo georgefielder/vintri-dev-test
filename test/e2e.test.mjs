@@ -68,8 +68,34 @@ test.after(async () => {
   if (browser) await browser.close();
 });
 
+const squash = (text) => text.replace(/\s+/g, ' ').trim();
+
+async function textOf(selector) {
+  return squash(await page.locator(selector).first().innerText());
+}
+
 async function resultText() {
-  return (await page.locator('[data-testid="result-count"]').innerText()).replace(/\s+/g, ' ');
+  return textOf('[data-testid="result-count"]');
+}
+
+/** Waits until the path's text contains the string, or matches the RegExp. */
+async function waitForText(selector, expected) {
+  const want =
+    typeof expected === 'string' ? expected : { source: expected.source, flags: expected.flags };
+  await page.waitForFunction(
+    ({ path, target }) => {
+      const text = (document.querySelector(path)?.textContent ?? '').replace(/\s+/g, ' ').trim();
+      return typeof target === 'string'
+        ? text.includes(target)
+        : new RegExp(target.source, target.flags).test(text);
+    },
+    { path: selector, target: want },
+    { timeout: 15_000 },
+  );
+}
+
+async function waitForResultCount(expected) {
+  await waitForText('[data-testid="result-count"]', expected);
 }
 
 test('loads with the about/privacy section first, no Node.js branding and no analytics', async (t) => {
@@ -184,14 +210,7 @@ test('searches word stems: Spike finds the Spiky beers and the one with "spike"'
   if (!browser) return t.skip(skipReason);
 
   await page.fill('[data-testid="search-input"]', 'Spike');
-  await page.waitForFunction(
-    () =>
-      (document.querySelector('[data-testid="result-count"]')?.textContent ?? '')
-        .replace(/\s+/g, ' ')
-        .includes('Showing 1–3 of 3 beers of 415'),
-    null,
-    { timeout: 15_000 },
-  );
+  await waitForResultCount('Showing 1–3 of 3 beers of 415');
   const names = (await page.locator('.beer-item h3').allInnerTexts()).map((name) => name.trim());
   assert.deepEqual(names.sort(), [
     'Punk IPA 2007 - 2010',
@@ -207,17 +226,10 @@ test('searches instantly and falls back usefully for "Punk IPA Stout"', async (t
   if (!browser) return t.skip(skipReason);
 
   await page.fill('[data-testid="search-input"]', 'stout');
-  await page.waitForFunction(
-    () =>
-      /of \d+ beers? of 415/.test(
-        (document.querySelector('[data-testid="result-count"]')?.textContent ?? '').replace(/\s+/g, ' '),
-      ),
-    null,
-    { timeout: 15_000 },
-  );
+  await waitForResultCount(/of \d+ beers? of 415/);
   assert.match(await resultText(), /Showing 1–\d+ of \d+ beers of 415/);
   assert.match(
-    (await page.locator('[data-testid="filter-summary"]').innerText()).replace(/\s+/g, ' '),
+    (await textOf('[data-testid="filter-summary"]')),
     /search “stout”/,
   );
 
@@ -238,42 +250,21 @@ test('category chips filter instantly and can be cleared', async (t) => {
   if (!browser) return t.skip(skipReason);
 
   await page.locator('[data-testid="clear-all"]').click();
-  await page.waitForFunction(
-    () =>
-      (document.querySelector('[data-testid="result-count"]')?.textContent ?? '')
-        .replace(/\s+/g, ' ')
-        .includes('Showing 1–24 of 415 beers'),
-    null,
-    { timeout: 15_000 },
-  );
+  await waitForResultCount('Showing 1–24 of 415 beers');
 
   const stoutChip = page.locator('[data-testid="facet-style-Stout"]');
   await stoutChip.click();
-  await page.waitForFunction(
-    () =>
-      /of \d+ beers? of 415/.test(
-        (document.querySelector('[data-testid="result-count"]')?.textContent ?? '').replace(/\s+/g, ' '),
-      ),
-    null,
-    { timeout: 15_000 },
-  );
+  await waitForResultCount(/of \d+ beers? of 415/);
   assert.equal(await stoutChip.getAttribute('aria-pressed'), 'true');
   assert.match(await resultText(), /of \d+ beers? of 415/);
   assert.ok((await page.locator('.beer-item').count()) > 0);
   assert.match(
-    (await page.locator('[data-testid="filter-summary"]').innerText()).replace(/\s+/g, ' '),
+    (await textOf('[data-testid="filter-summary"]')),
     /style: Stout/,
   );
 
   await page.locator('[data-testid="clear-all"]').click();
-  await page.waitForFunction(
-    () =>
-      (document.querySelector('[data-testid="result-count"]')?.textContent ?? '')
-        .replace(/\s+/g, ' ')
-        .includes('Showing 1–24 of 415 beers'),
-    null,
-    { timeout: 15_000 },
-  );
+  await waitForResultCount('Showing 1–24 of 415 beers');
 });
 
 test('lists the active filters and can remove one of them', async (t) => {
@@ -289,14 +280,7 @@ test('lists the active filters and can remove one of them', async (t) => {
   assert.match(summary, /search “stout”/);
 
   await page.locator('[data-testid="filter-chip-search"]').click();
-  await page.waitForFunction(
-    () =>
-      (document.querySelector('[data-testid="result-count"]')?.textContent ?? '')
-        .replace(/\s+/g, ' ')
-        .includes('Showing 1–24 of 415 beers'),
-    null,
-    { timeout: 15_000 },
-  );
+  await waitForResultCount('Showing 1–24 of 415 beers');
   assert.equal(await page.locator('[data-testid="filter-summary"]').count(), 0);
 });
 
@@ -333,17 +317,8 @@ test('saves a rating from a star click and shows the average on the card', async
   assert.match(await page.locator('.p-toast-message').innerText(), /Rating saved/i);
   await page.waitForSelector('.p-dialog', { state: 'hidden', timeout: 10_000 });
 
-  await page.waitForFunction(
-    () =>
-      /you rated 5\/5/.test(
-        document.querySelector('[data-testid^="beer-rating-"]')?.textContent ?? '',
-      ),
-    null,
-    { timeout: 10_000 },
-  );
-  const ratingLine = (await page.locator('[data-testid^="beer-rating-"]').first().innerText())
-    .replace(/\s+/g, ' ')
-    .trim();
+  await waitForText('[data-testid^="beer-rating-"]', /you rated 5\/5/);
+  const ratingLine = await textOf('[data-testid^="beer-rating-"]');
   assert.match(ratingLine, /from \d+ ratings?/);
   assert.match(ratingLine, /you rated 5\/5/);
 

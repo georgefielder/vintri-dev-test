@@ -1,32 +1,20 @@
-import { createRequire } from 'node:module';
+import { createMemoryCache, type MemoryCache } from './memoryCache.js';
 import type { BeerSummary } from './types.js';
 
-interface MemoryCacheInstance {
-  get(key: string): unknown;
-  put(key: string, value: unknown, time?: number): unknown;
-  clear(): void;
-}
-
-const require = createRequire(import.meta.url);
-const memoryCacheModule = require('memory-cache') as {
-  Cache: new () => MemoryCacheInstance;
-};
-
-/** Thin, typed wrapper around the memory-cache module (Task 5). */
+/** Task 5's search cache: a typed memory-cache instance with its own TTL. */
 export class BeerCache {
-  private readonly cache: MemoryCacheInstance;
+  private readonly cache: MemoryCache<BeerSummary[]>;
 
-  constructor(private readonly ttlMs: number) {
-    this.cache = new memoryCacheModule.Cache();
+  constructor(ttlMs: number) {
+    this.cache = createMemoryCache<BeerSummary[]>(ttlMs);
   }
 
   get(key: string): BeerSummary[] | undefined {
-    const value = this.cache.get(key);
-    return value === null || value === undefined ? undefined : (value as BeerSummary[]);
+    return this.cache.get(key);
   }
 
   put(key: string, value: BeerSummary[]): void {
-    this.cache.put(key, value, this.ttlMs);
+    this.cache.put(key, value);
   }
 
   clear(): void {
