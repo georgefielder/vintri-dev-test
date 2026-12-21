@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch, type Ref } from 'vue';
+import { computed, nextTick, onMounted, ref, watch, type Ref } from 'vue';
 import Button from 'primevue/button';
 import Dialog from 'primevue/dialog';
 import InputText from 'primevue/inputtext';
@@ -135,13 +135,13 @@ const total = computed(() => catalogue.value?.total ?? allBeers.value.length);
 
 interface SearchableBeer {
   beer: CatalogueBeer;
-  text: string;
+  words: string[];
 }
 
 const searchable = computed<SearchableBeer[]>(() =>
   allBeers.value.map((beer) => ({
     beer,
-    text: [
+    words: [
       beer.name,
       beer.tagline,
       beer.description,
@@ -152,15 +152,42 @@ const searchable = computed<SearchableBeer[]>(() =>
       beer.food_pairing.join(' '),
     ]
       .join(' ')
-      .toLowerCase(),
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean),
   })),
 );
+
+/**
+ * A query word matches any word in the beer that starts with the same stem, so
+ * "spike" finds "spiky" and "hops" finds "hoppy".
+ */
+function stem(token: string): string {
+  let word = token.toLowerCase();
+  if (word.length > 3 && word.endsWith('s')) word = word.slice(0, -1);
+  if (word.length > 3 && word.endsWith('e')) word = word.slice(0, -1);
+  return word;
+}
 
 const tokens = computed<string[]>(() => {
   const raw = query.value.trim().toLowerCase();
   if (!raw) return [];
   return [...new Set(raw.split(/\s+/).filter(Boolean))].slice(0, 5);
 });
+
+const searchStems = computed<string[]>(() => tokens.value.map(stem));
+
+function wordsMatch(words: string[], stems: string[]): boolean {
+  return stems.every((term) => words.some((word) => word.startsWith(term)));
+}
+
+function countMatchedWords(words: string[], stems: string[]): number {
+  let count = 0;
+  for (const term of stems) {
+    if (words.some((word) => word.startsWith(term))) count += 1;
+  }
+  return count;
+}
 
 function passesFacets(beer: CatalogueBeer): boolean {
   if (
@@ -206,29 +233,21 @@ function passesFacetsExcept(beer: CatalogueBeer, except: 'style' | 'strength' | 
   return true;
 }
 
-function matchCount(text: string, terms: string[]): number {
-  let count = 0;
-  for (const term of terms) {
-    if (text.includes(term)) count += 1;
-  }
-  return count;
-}
-
 interface SearchOutcome {
   beers: CatalogueBeer[];
   mode: 'all' | 'any' | 'none';
 }
 
 const searchResult = computed<SearchOutcome>(() => {
-  const terms = tokens.value;
+  const stems = searchStems.value;
   const base = searchable.value.filter(({ beer }) => passesFacets(beer));
-  if (terms.length === 0) return { beers: base.map(({ beer }) => beer), mode: 'all' };
+  if (stems.length === 0) return { beers: base.map(({ beer }) => beer), mode: 'all' };
 
-  const every = base.filter(({ text }) => terms.every((term) => text.includes(term)));
+  const every = base.filter(({ words }) => wordsMatch(words, stems));
   if (every.length > 0) return { beers: every.map(({ beer }) => beer), mode: 'all' };
 
   const any = base
-    .map(({ beer, text }) => ({ beer, matched: matchCount(text, terms) }))
+    .map(({ beer, words }) => ({ beer, matched: countMatchedWords(words, stems) }))
     .filter((item) => item.matched > 0)
     .sort((a, b) => b.matched - a.matched || a.beer.name.localeCompare(b.beer.name))
     .map((item) => item.beer);
@@ -256,6 +275,43 @@ watch([tokens, selectedStyles, selectedStrengths, selectedEras], () => {
 });
 watch(pageCount, (count) => {
   if (page.value > count) page.value = count;
+});
+
+const expandedDescriptions = ref<Set<number>>(new Set());
+const longDescriptions = ref<Set<number>>(new Set());
+
+function isDescriptionExpanded(beerId: number): boolean {
+  return expandedDescriptions.value.has(beerId);
+}
+
+function hasMoreDescription(beerId: number): boolean {
+  return longDescriptions.value.has(beerId);
+}
+
+function toggleDescription(beerId: number): void {
+  if (!longDescriptions.value.has(beerId)) return;
+  const next = new Set(expandedDescriptions.value);
+  if (next.has(beerId)) next.delete(beerId);
+  else next.add(beerId);
+  expandedDescriptions.value = next;
+}
+
+/** A card's description is only offered as expandable when the clamp really hides text. */
+function measureClampedDescriptions(): void {
+  const found = new Set<number>();
+  document.querySelectorAll<HTMLElement>('.beer-desc-clamped').forEach((node) => {
+    const beerId = Number(node.dataset.beerId);
+    if (Number.isFinite(beerId) && node.scrollHeight > node.clientHeight + 1) found.add(beerId);
+  });
+  if (found.size === 0) return;
+  const next = new Set(longDescriptions.value);
+  for (const beerId of found) next.add(beerId);
+  if (next.size !== longDescriptions.value.size) longDescriptions.value = next;
+}
+
+watch(pagedBeers, async () => {
+  await nextTick();
+  measureClampedDescriptions();
 });
 
 function goToPage(next: number): void {
@@ -300,12 +356,12 @@ const strengthFacet = computed<FacetValue[]>(() => catalogue.value?.facets.stren
 const eraFacet = computed<FacetValue[]>(() => catalogue.value?.facets.era ?? []);
 
 function countFacetValues(group: 'style' | 'strength' | 'era'): Map<string, number> {
-  const terms = tokens.value;
+  const stems = searchStems.value;
   let pool = searchable.value.filter(({ beer }) => passesFacetsExcept(beer, group));
 
-  if (terms.length > 0) {
-    const every = pool.filter(({ text }) => terms.every((term) => text.includes(term)));
-    pool = every.length > 0 ? every : pool.filter(({ text }) => terms.some((term) => text.includes(term)));
+  if (stems.length > 0) {
+    const every = pool.filter(({ words }) => wordsMatch(words, stems));
+    pool = every.length > 0 ? every : pool.filter(({ words }) => countMatchedWords(words, stems) > 0);
   }
 
   const counts = new Map<string, number>();
@@ -778,7 +834,24 @@ function maskReviewer(createdBy: string): string {
                     <template v-else>No ratings yet</template>
                   </p>
                   <p v-if="beer.tagline" class="beer-tagline">{{ beer.tagline }}</p>
-                  <p class="beer-desc">{{ beer.description }}</p>
+                  <p
+                    class="beer-desc"
+                    :class="{ 'beer-desc-clamped': !isDescriptionExpanded(beer.id) }"
+                    :data-beer-id="beer.id"
+                    @click="toggleDescription(beer.id)"
+                  >
+                    {{ beer.description }}
+                  </p>
+                  <button
+                    v-if="hasMoreDescription(beer.id)"
+                    type="button"
+                    class="read-more"
+                    :data-testid="'read-more-' + beer.id"
+                    :aria-expanded="isDescriptionExpanded(beer.id)"
+                    @click="toggleDescription(beer.id)"
+                  >
+                    {{ isDescriptionExpanded(beer.id) ? 'Show less' : 'Read more' }}
+                  </button>
                   <div class="tag-row" aria-label="Categories">
                     <Tag
                       v-for="style in beer.categories.style"

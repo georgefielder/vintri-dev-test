@@ -147,6 +147,62 @@ test('loads all 415 beers, with a thumbnail, tags and parenthesised facet counts
   assert.match(chipLabel, /^IPA \(\d+\)$/);
 });
 
+test('expands a clamped description from its ellipsis', async (t) => {
+  if (!browser) return t.skip(skipReason);
+
+  const button = page.locator('[data-testid^="read-more-"]').first();
+  await button.waitFor({ timeout: 15_000 });
+  const beerId = (await button.getAttribute('data-testid')).replace('read-more-', '');
+  const description = page.locator(`.beer-desc[data-beer-id="${beerId}"]`);
+
+  assert.equal((await button.innerText()).trim(), 'Read more');
+  assert.equal(await button.getAttribute('aria-expanded'), 'false');
+  assert.equal(
+    await description.evaluate((el) => el.classList.contains('beer-desc-clamped')),
+    true,
+  );
+  assert.ok(
+    await description.evaluate((el) => el.scrollHeight > el.clientHeight + 1),
+    'the clamp hides text behind the ellipsis',
+  );
+
+  await button.click();
+  assert.equal((await button.innerText()).trim(), 'Show less');
+  assert.equal(await button.getAttribute('aria-expanded'), 'true');
+  assert.equal(
+    await description.evaluate((el) => el.scrollHeight <= el.clientHeight + 1),
+    true,
+    'the whole description is visible',
+  );
+
+  await button.click();
+  assert.equal((await button.innerText()).trim(), 'Read more');
+  assert.equal(await description.evaluate((el) => el.classList.contains('beer-desc-clamped')), true);
+});
+
+test('searches word stems: Spike finds the Spiky beers and the one with "spike"', async (t) => {
+  if (!browser) return t.skip(skipReason);
+
+  await page.fill('[data-testid="search-input"]', 'Spike');
+  await page.waitForFunction(
+    () =>
+      (document.querySelector('[data-testid="result-count"]')?.textContent ?? '')
+        .replace(/\s+/g, ' ')
+        .includes('Showing 1–3 of 3 beers of 415'),
+    null,
+    { timeout: 15_000 },
+  );
+  const names = (await page.locator('.beer-item h3').allInnerTexts()).map((name) => name.trim());
+  assert.deepEqual(names.sort(), [
+    'Punk IPA 2007 - 2010',
+    'Punk IPA 2010 - Current',
+    'Russian Doll – Barley Wine',
+  ].sort());
+  assert.equal(await page.locator('[data-testid="search-fallback"]').count(), 0);
+
+  await page.fill('[data-testid="search-input"]', '');
+});
+
 test('searches instantly and falls back usefully for "Punk IPA Stout"', async (t) => {
   if (!browser) return t.skip(skipReason);
 

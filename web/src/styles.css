@@ -483,14 +483,40 @@ h1 {
 }
 
 .beer-desc {
-  display: -webkit-box;
   margin: 0;
-  overflow: hidden;
   font-size: 0.9rem;
   color: var(--ink-muted);
+}
+
+.beer-desc-clamped {
+  display: -webkit-box;
+  overflow: hidden;
+  cursor: pointer;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   line-clamp: 3;
+}
+
+.beer-desc-clamped:hover {
+  color: var(--ink);
+}
+
+.read-more {
+  align-self: flex-start;
+  margin-top: -4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-soft);
+  font: inherit;
+  font-size: 0.82rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.read-more:hover,
+.read-more:focus-visible {
+  color: var(--accent);
 }
 
 .tag-row {

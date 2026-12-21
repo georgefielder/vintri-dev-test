@@ -69,7 +69,7 @@ Tests:
 ```bash
 npm test           # Mocha + Chai + Sinon: 68 tests
 npm run typecheck
-npm run test:e2e   # Playwright smoke against a running server: 7 tests
+npm run test:e2e   # Playwright smoke against a running server: 9 tests
 npm run docs:pdf   # regenerate web/public/AI-USAGE.pdf from AI-USAGE.md
 ```
 
@@ -300,9 +300,18 @@ deploy/                 systemd unit, Caddy block, deploy script, take-down list
   enough that filtering (search + multi-select categories) is instant and offline after one
   request to `GET /api/beers/catalog`. `GET /api/beers?name=` keeps its Task 1 contract for
   the API itself.
-- **Multi-word search:** tokens are matched with AND first; when no beer matches every
-  word (e.g. "Punk IPA Stout") the UI falls back to any-word matches ranked by words
-  matched, says so, and offers each word as a clickable term.
+- **Search is word-based with stem tolerance,** not a raw substring scan: a query word
+  matches any word in the beer's own content (name, tagline, description, first brewed,
+  style, strength, era, food pairing) that starts with the same stem — trailing `s` and
+  `e` are dropped from the query — so `Spike` finds the two "Spiky" Punk IPAs and the one
+  beer with "a spike of zesty hops", and `hops` finds "hoppy". Multi-word queries are
+  matched with AND first; when no beer matches every word (e.g. "Punk IPA Stout") the UI
+  falls back to any-word matches ranked by words matched, says so, and offers each word as
+  a clickable term.
+- **A clamped description is a control, not dead text.** Descriptions are cut at three
+  lines; the front end measures whether the clamp really hides anything (`scrollHeight` vs
+  `clientHeight`) and only then offers a Read more / Show less toggle. Clicking the
+  truncated text works too.
 - **Categories are derived, not invented:** Punk API v3 has no style field, so
   `src/categories.ts` reads style words from the name + tagline (description as fallback,
   `Other` otherwise), bands ABV into five strength groups, and parses first-brewed years
