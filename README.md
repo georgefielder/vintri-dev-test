@@ -9,7 +9,7 @@ That is the Vintri Technologies **Staff Software Engineer** take-home exercise: 
 TypeScript REST API over the Punk API v3, an embedded SQLite store, an `x-user` middleware,
 Mocha/Chai/Sinon unit tests, caching — and the bonus Vue 3 + Vite + PrimeVue v4 front end.
 
-**Live demo (temporary evaluation host):** <https://fintrytechnologies.georgefielder.com/>
+**Live demo (temporary evaluation host):** <https://vintri-technologies.georgefielder.com/>
 **Source:** <https://github.com/georgefielder/vintri-dev-test>
 
 ## What it does
@@ -379,7 +379,7 @@ secret file to run, and `.env.example` is the list to copy if you want to change
 
 ## Deployment
 
-Live: <https://fintrytechnologies.georgefielder.com/> — a temporary private evaluation deployment on
+Live: <https://vintri-technologies.georgefielder.com/> — a temporary private evaluation deployment on
 the `dvs-sites` droplet (systemd service on 127.0.0.1:4185, Caddy reverse proxy,
 Cloudflare-proxied A record). Full steps: [deploy/README.md](deploy/README.md).
 Take-down checklist: [deploy/TAKEDOWN.md](deploy/TAKEDOWN.md).

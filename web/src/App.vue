@@ -502,7 +502,7 @@ function maskReviewer(createdBy: string): string {
     <header class="top">
       <a class="brand" href="/">
         <span class="mark" aria-hidden="true"><BrandMark /></span>
-        <span class="brand-text"><b>fintrytechnologies</b><small>georgefielder.com</small></span>
+        <span class="brand-text"><b>Vintri-Technologies</b><small>georgefielder.com</small></span>
       </a>
     </header>
 
@@ -858,7 +858,7 @@ function maskReviewer(createdBy: string): string {
       <div class="footer-brand">
         <span class="mark" aria-hidden="true"><BrandMark /></span>
         <span>
-          <b>fintrytechnologies</b> ·
+          <b>Vintri-Technologies</b> ·
           <a href="https://georgefielder.com/" rel="noopener">georgefielder.com</a>
         </span>
       </div>
@@ -868,7 +868,7 @@ function maskReviewer(createdBy: string): string {
         >
         · <a href="#privacy">About &amp; privacy</a>
       </p>
-      <p class="footer-copy">© 2026 fintrytechnologies.georgefielder.com. All rights reserved.</p>
+      <p class="footer-copy">© 2026 vintri-technologies.georgefielder.com. All rights reserved.</p>
     </footer>
 
     <Dialog

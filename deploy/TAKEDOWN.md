@@ -1,12 +1,12 @@
-# Take-down — `fintrytechnologies.georgefielder.com`
+# Take-down — `vintri-technologies.georgefielder.com`
 
 The host is temporary. When the evaluation is finished it is removed completely — no
 redirect left behind, no orphan record.
 
 | # | What goes | Where |
 |---|-----------|-------|
-| 1 | `A fintrytechnologies.georgefielder.com` DNS record | Cloudflare zone `georgefielder.com` |
-| 2 | the `fintrytechnologies.georgefielder.com { … }` block — no `redir` left behind | `/etc/caddy/Caddyfile` on `dvs-sites`; validate + count blocks, then `caddy reload` |
+| 1 | `A vintri-technologies.georgefielder.com` DNS record | Cloudflare zone `georgefielder.com` |
+| 2 | the `vintri-technologies.georgefielder.com { … }` block — no `redir` left behind | `/etc/caddy/Caddyfile` on `dvs-sites`; validate + count blocks, then `caddy reload` |
 | 3 | `/opt/vintri-dev-test` | `dvs-sites` |
 | 4 | `vintri-dev-test.service` — `systemctl disable --now`, remove the unit, `daemon-reload` | `dvs-sites` |
 | 5 | `/var/lib/vintri-dev-test` (SQLite data — ratings and request logs) | `dvs-sites` |
@@ -19,8 +19,8 @@ register row. There is nothing to clean up in Google.
 ## Prove it is gone
 
 ```bash
-dig +short fintrytechnologies.georgefielder.com      # empty
-curl -sS -o /dev/null -w '%{http_code}\n' https://fintrytechnologies.georgefielder.com/   # no connection / error
+dig +short vintri-technologies.georgefielder.com      # empty
+curl -sS -o /dev/null -w '%{http_code}\n' https://vintri-technologies.georgefielder.com/   # no connection / error
 ssh dvs-sites "ss -ltn | grep 4185 || echo 'port 4185 closed'; ls /opt/vintri-dev-test 2>&1"
 ```
 

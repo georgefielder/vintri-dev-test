@@ -2,7 +2,7 @@
 # No Google Analytics and no Search Console, deliberately: this host exists only so the
 # Vintri Technologies dev team can evaluate the exercise, and it is taken down afterwards.
 # The proxy is the single Node process on 127.0.0.1:4185 (vintri-dev-test.service).
-fintrytechnologies.georgefielder.com {
+vintri-technologies.georgefielder.com {
 	# A deploy must be visible immediately: hashed assets immutable, everything else no-store.
 	@hashed path /assets/*
 	@plain not path /assets/*
