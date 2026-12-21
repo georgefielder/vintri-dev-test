@@ -3,7 +3,7 @@
 //   npm run build && npm run web:build && npm start   (in one terminal)
 //   npm run test:e2e
 //
-// Point it at a deployment with E2E_URL=https://k7m3x9q2.georgefielder.com/
+// Point it at a deployment with E2E_URL=https://fintrytechnologies.georgefielder.com/
 // It skips with a named reason when the app is not running. A rating is only
 // written against localhost unless E2E_WRITE=1 is set.
 
@@ -101,7 +101,7 @@ async function waitForResultCount(expected) {
 test('loads with the about/privacy section first, no Node.js branding and no analytics', async (t) => {
   if (!browser) return t.skip(skipReason);
 
-  assert.match(await page.title(), /^Beer search.*k7m3x9q2\.georgefielder\.com$/);
+  assert.match(await page.title(), /^Beer search.*fintrytechnologies\.georgefielder\.com$/);
   assert.equal(await page.locator('main > section').first().getAttribute('id'), 'privacy');
   assert.equal(await page.locator('h1').count(), 1);
   assert.match(await page.locator('h1').innerText(), /memory/i);

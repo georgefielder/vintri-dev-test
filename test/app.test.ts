@@ -137,7 +137,7 @@ describe('app wiring', () => {
     mkdirSync(path.join(webDist, 'assets'));
     writeFileSync(
       path.join(webDist, 'index.html'),
-      '<!doctype html><title>k7m3x9q2.georgefielder.com</title>',
+      '<!doctype html><title>fintrytechnologies.georgefielder.com</title>',
     );
     writeFileSync(path.join(webDist, 'assets', 'app-abc123.js'), 'console.log(1);');
 
@@ -156,7 +156,7 @@ describe('app wiring', () => {
 
       const home = await request(app).get('/');
       expect(home.status).to.equal(200);
-      expect(home.text).to.contain('k7m3x9q2.georgefielder.com');
+      expect(home.text).to.contain('fintrytechnologies.georgefielder.com');
       expect(home.headers['cache-control']).to.equal('no-store');
 
       const asset = await request(app).get('/assets/app-abc123.js');
@@ -167,7 +167,7 @@ describe('app wiring', () => {
 
       const clientRoute = await request(app).get('/some/client/route');
       expect(clientRoute.status).to.equal(200);
-      expect(clientRoute.text).to.contain('k7m3x9q2.georgefielder.com');
+      expect(clientRoute.text).to.contain('fintrytechnologies.georgefielder.com');
 
       const indexPath = await request(app).get('/index.html');
       expect(indexPath.status).to.equal(301);
