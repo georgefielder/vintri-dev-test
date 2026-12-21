@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { beerCacheKey, type BeerCache } from './cache.js';
+import { createCatalogueService, type CatalogueService } from './catalogue.js';
 import { errorBody, HttpError } from './errors.js';
 import { createXUserMiddleware } from './middleware/xUser.js';
 import type { PunkApiClient } from './punkapi.js';
@@ -13,6 +14,7 @@ export interface AppDependencies {
   store: Pick<AppStore, 'addRating' | 'listRatings' | 'logRequest'>;
   punkApi: PunkApiClient;
   cache: BeerCache;
+  catalogue?: CatalogueService;
   clock?: () => Date;
   webDistPath?: string;
   logger?: Pick<Console, 'error'>;
@@ -87,6 +89,7 @@ export function createApp(dependencies: AppDependencies): express.Express {
       punkApi: dependencies.punkApi,
       cache: dependencies.cache,
       cacheKey: beerCacheKey,
+      catalogue: dependencies.catalogue ?? createCatalogueService({ punkApi: dependencies.punkApi }),
     }),
   );
 

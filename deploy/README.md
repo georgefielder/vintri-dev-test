@@ -5,9 +5,9 @@ One small Node process on the `dvs-sites` droplet (178.128.225.32), behind Caddy
 
 This host is a **temporary private evaluation deployment**: no Google Analytics, no Search
 Console, no cookies, `robots.txt` disallows crawling, and `X-Robots-Tag: noindex, nofollow`
-is set at the proxy. It follows the nodejavascript.com deployment rules that do apply:
-hashed assets immutable, everything else `no-store`, no `www`, DNS created at deployment,
-`redir /index.html /`, and a clean take-down.
+is set at the proxy. It follows the deployment rules that apply: hashed assets immutable,
+everything else `no-store`, no `www`, DNS created at deployment, `redir /index.html /`, and a
+clean take-down.
 
 ## What was done (first deploy, 21 December 2026)
 

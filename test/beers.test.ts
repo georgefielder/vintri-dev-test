@@ -7,7 +7,72 @@ import { HttpError } from '../src/errors.js';
 import { createPunkApiClient } from '../src/punkapi.js';
 import { createSqliteStore } from '../src/store.js';
 import type { BeerSummary } from '../src/types.js';
-import { BEER_FIXTURE, TEST_EMAIL, createTestContext } from './helpers.js';
+import { BEER_FIXTURE, CATALOGUE_FIXTURE, TEST_EMAIL, createTestContext } from './helpers.js';
+
+describe('GET /api/beers/catalog', () => {
+  it('returns the whole catalogue with derived categories and caches it', async () => {
+    const ctx = createTestContext();
+    ctx.findAllBeers.resolves(CATALOGUE_FIXTURE);
+
+    const first = await request(ctx.app).get('/api/beers/catalog').set('x-user', TEST_EMAIL);
+
+    expect(first.status).to.equal(200);
+    expect(first.body.total).to.equal(2);
+    expect(first.body.beers).to.have.length(2);
+    expect(first.body.beers[0]).to.include({
+      id: 1,
+      name: 'Punk IPA 2007 - 2010',
+      tagline: 'Post Modern Classic. Spiky. Tropical. Hoppy.',
+      abv: 6,
+    });
+    expect(first.body.beers[0].categories).to.deep.equal({
+      style: ['IPA'],
+      strength: 'Strong (6–8%)',
+      era: '2005–2009',
+    });
+    expect(first.body.beers[1].categories).to.deep.equal({
+      style: ['IPA'],
+      strength: 'Standard (4–6%)',
+      era: '2010–2014',
+    });
+    expect(first.body.facets).to.deep.equal({
+      style: [{ value: 'IPA', count: 2 }],
+      strength: [
+        { value: 'Standard (4–6%)', count: 1 },
+        { value: 'Strong (6–8%)', count: 1 },
+      ],
+      era: [
+        { value: '2005–2009', count: 1 },
+        { value: '2010–2014', count: 1 },
+      ],
+    });
+    expect(first.headers['x-cache']).to.equal('MISS');
+
+    const second = await request(ctx.app).get('/api/beers/catalog').set('x-user', TEST_EMAIL);
+    expect(second.status).to.equal(200);
+    expect(second.headers['x-cache']).to.equal('HIT');
+    expect(ctx.findAllBeers.callCount).to.equal(1);
+  });
+
+  it('requires x-user like every API route', async () => {
+    const ctx = createTestContext();
+    ctx.findAllBeers.resolves(CATALOGUE_FIXTURE);
+
+    const response = await request(ctx.app).get('/api/beers/catalog');
+    expect(response.status).to.equal(400);
+    expect(response.body.error.code).to.equal('INVALID_X_USER');
+    expect(ctx.findAllBeers.called).to.equal(false);
+  });
+
+  it('returns 502 when the catalogue fetch fails', async () => {
+    const ctx = createTestContext();
+    ctx.findAllBeers.rejects(new HttpError(502, 'UPSTREAM_ERROR', 'Punk API is down.'));
+
+    const response = await request(ctx.app).get('/api/beers/catalog').set('x-user', TEST_EMAIL);
+    expect(response.status).to.equal(502);
+    expect(response.body.error.code).to.equal('UPSTREAM_ERROR');
+  });
+});
 
 describe('Task 1 + Task 5 — GET /api/beers', () => {
   it('returns the matching beers as an array with exactly the five required properties', async () => {

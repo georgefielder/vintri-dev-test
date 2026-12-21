@@ -68,14 +68,44 @@ test.after(async () => {
   if (browser) await browser.close();
 });
 
-test('loads with no analytics, no third-party requests and the page furniture', async (t) => {
+async function resultText() {
+  return (await page.locator('[data-testid="result-count"]').innerText()).replace(/\s+/g, ' ');
+}
+
+test('loads with the about/privacy section first, no Node.js branding and no analytics', async (t) => {
   if (!browser) return t.skip(skipReason);
 
   assert.equal(await page.title(), 'k7m3x9q2.georgefielder.com');
+  assert.equal(await page.locator('main > section').first().getAttribute('id'), 'privacy');
   assert.equal(await page.locator('h1').count(), 1);
   assert.match(await page.locator('h1').innerText(), /memory/i);
 
-  // no Google Analytics (or any tag manager) anywhere on the page
+  // The required links, from the top card and the footer.
+  assert.equal(await page.locator('#privacy a[href="/AI-USAGE.pdf"]').count(), 1);
+  assert.equal(await page.locator('#privacy a[href*="AI-USAGE.md"]').count(), 1);
+  assert.ok(
+    (await page
+      .locator('#privacy a[href="https://github.com/georgefielder/vintri-dev-test"]')
+      .count()) >= 1,
+    'privacy section links the repository',
+  );
+  assert.equal(
+    await page.locator('footer a[href="https://github.com/georgefielder/vintri-dev-test"]').count(),
+    1,
+  );
+  assert.match(await page.locator('#privacy').innerText(), /When to take this down/i);
+  assert.match(await page.locator('#privacy').innerText(), /How it was created/i);
+
+  // No Node.js branding on the visitor-facing page.
+  const bodyText = (await page.locator('body').innerText()).toLowerCase();
+  assert.equal(bodyText.includes('nodejavascript'), false);
+
+  // The PDF is actually served.
+  const pdf = await page.request.get(new URL('/AI-USAGE.pdf', TARGET).toString());
+  assert.equal(pdf.status(), 200);
+  assert.match(pdf.headers()['content-type'] ?? '', /pdf/i);
+
+  // No Google Analytics (or any tag manager) anywhere.
   assert.equal(await page.evaluate(() => typeof window.gtag), 'undefined');
   assert.equal(
     await page.evaluate(
@@ -87,38 +117,89 @@ test('loads with no analytics, no third-party requests and the page furniture', 
     0,
   );
 
-  assert.equal(await page.locator('header.top .brand').count(), 1);
-  assert.equal(await page.locator('footer a[href="#privacy"]').count(), 1);
   assert.deepEqual(pageErrors, []);
   assert.deepEqual(externalRequests, []);
 });
 
-test('searches beers and the repeat request is served from cache', async (t) => {
+test('loads all 415 beers once a valid x-user email is entered', async (t) => {
   if (!browser) return t.skip(skipReason);
 
   await page.fill('#email', 'reviewer@example.com');
-  await page.fill('[data-testid="search-input"]', 'punk');
-  await page.click('[data-testid="search-button"]');
+  await page.waitForSelector('[data-testid="result-count"]', { timeout: 30_000 });
 
-  await page.waitForSelector('[data-testid="result-count"]', { timeout: 20_000 });
-  assert.match(await page.locator('[data-testid="result-count"]').innerText(), /beers? for “punk”/);
-  assert.ok((await page.locator('table tbody tr').count()) > 0, 'there are result rows');
-  // First request is a MISS on a cold cache and a HIT on a warm one (the server may have
-  // answered "punk" already); either way it must name one of the two states.
+  assert.match(await resultText(), /Showing 1–24 of 415 beers/);
+  assert.equal(await page.locator('.beer-item').count(), 24);
+
+  const tagCount = await page.locator('.beer-item .tag-row .p-tag').count();
+  assert.ok(tagCount >= 24, `expected category tags on every card, got ${tagCount}`);
+});
+
+test('searches instantly and falls back usefully for "Punk IPA Stout"', async (t) => {
+  if (!browser) return t.skip(skipReason);
+
+  await page.fill('[data-testid="search-input"]', 'stout');
+  await page.waitForFunction(
+    () =>
+      /of \d+ beers? of 415/.test(
+        (document.querySelector('[data-testid="result-count"]')?.textContent ?? '').replace(/\s+/g, ' '),
+      ),
+    null,
+    { timeout: 15_000 },
+  );
+  assert.match(await resultText(), /Showing 1–\d+ of \d+ beers of 415/);
+
+  await page.fill('[data-testid="search-input"]', 'Punk IPA Stout');
+  await page.waitForSelector('[data-testid="search-fallback"]', { timeout: 15_000 });
   assert.match(
-    await page.locator('[data-testid="cache-tag"]').innerText(),
-    /fetched from Punk API|served from cache/i,
+    await page.locator('[data-testid="search-fallback"]').innerText(),
+    /No beer matches all of/i,
+  );
+  assert.ok(
+    (await page.locator('[data-testid="search-fallback"] .chip').count()) >= 3,
+    'each word is offered as a clickable term',
+  );
+  assert.ok((await page.locator('.beer-item').count()) > 0, 'the fallback shows results');
+});
+
+test('category chips filter instantly and can be cleared', async (t) => {
+  if (!browser) return t.skip(skipReason);
+
+  await page.locator('[data-testid="clear-all"]').click();
+  await page.waitForFunction(
+    () =>
+      (document.querySelector('[data-testid="result-count"]')?.textContent ?? '')
+        .replace(/\s+/g, ' ')
+        .includes('Showing 1–24 of 415 beers'),
+    null,
+    { timeout: 15_000 },
   );
 
-  await page.click('[data-testid="search-button"]');
+  const stoutChip = page.locator('[data-testid="facet-style-Stout"]');
+  await stoutChip.click();
   await page.waitForFunction(
-    () => document.querySelector('[data-testid="cache-tag"]')?.textContent?.includes('served from cache'),
+    () =>
+      /of \d+ beers? of 415/.test(
+        (document.querySelector('[data-testid="result-count"]')?.textContent ?? '').replace(/\s+/g, ' '),
+      ),
     null,
-    { timeout: 20_000 },
+    { timeout: 15_000 },
+  );
+  assert.equal(await stoutChip.getAttribute('aria-pressed'), 'true');
+  assert.match(await resultText(), /of \d+ beers? of 415/);
+  assert.ok((await page.locator('.beer-item').count()) > 0);
+
+  await page.locator('[data-testid="clear-all"]').click();
+  await page.waitForFunction(
+    () =>
+      (document.querySelector('[data-testid="result-count"]')?.textContent ?? '')
+        .replace(/\s+/g, ' ')
+        .includes('Showing 1–24 of 415 beers'),
+    null,
+    { timeout: 15_000 },
   );
 });
 
-test('opens the rating dialog for a result', async (t) => {
+test('opens the rating dialog for a beer', async (t) => {
   if (!browser) return t.skip(skipReason);
 
   await page.locator('[data-testid^="rate-"]').first().click();

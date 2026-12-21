@@ -1,8 +1,9 @@
 import { HttpError } from './errors.js';
-import type { BeerSummary } from './types.js';
+import type { BeerSummary, CatalogueSourceBeer } from './types.js';
 
 export interface PunkApiClient {
   findBeersByName(name: string): Promise<BeerSummary[]>;
+  findAllBeers(): Promise<CatalogueSourceBeer[]>;
   beerExists(id: number): Promise<boolean>;
 }
 
@@ -20,6 +21,8 @@ interface PunkBeer {
   description?: unknown;
   first_brewed?: unknown;
   food_pairing?: unknown;
+  tagline?: unknown;
+  abv?: unknown;
 }
 
 function toBeerSummary(raw: PunkBeer): BeerSummary {
@@ -31,6 +34,14 @@ function toBeerSummary(raw: PunkBeer): BeerSummary {
     food_pairing: Array.isArray(raw.food_pairing)
       ? raw.food_pairing.map((item) => String(item))
       : [],
+  };
+}
+
+function toCatalogueSourceBeer(raw: PunkBeer): CatalogueSourceBeer {
+  return {
+    ...toBeerSummary(raw),
+    tagline: String(raw.tagline ?? ''),
+    abv: typeof raw.abv === 'number' && Number.isFinite(raw.abv) ? raw.abv : null,
   };
 }
 
@@ -67,37 +78,50 @@ export function createPunkApiClient(options: PunkApiClientOptions = {}): PunkApi
     }
   }
 
-  return {
-    async findBeersByName(name) {
-      const beers: BeerSummary[] = [];
+  async function walkPages<T>(
+    extraParams: Record<string, string>,
+    map: (raw: PunkBeer) => T,
+  ): Promise<T[]> {
+    const items: T[] = [];
 
-      for (let page = 1; page <= maxPages; page += 1) {
-        const url = new URL(`${baseUrl}/beers`);
-        url.searchParams.set('page', String(page));
-        url.searchParams.set('per_page', String(perPage));
-        url.searchParams.set('beer_name', name);
-
-        const response = await request(url);
-        if (!response.ok) {
-          throw new HttpError(
-            502,
-            'UPSTREAM_ERROR',
-            `Punk API returned HTTP ${response.status} for the beer search.`,
-          );
-        }
-
-        const payload = await readJson(response);
-        if (!Array.isArray(payload)) {
-          throw new HttpError(502, 'UPSTREAM_ERROR', 'Punk API returned an unexpected payload.');
-        }
-
-        const pageBeers = payload.map((item) => toBeerSummary(item as PunkBeer));
-        beers.push(...pageBeers);
-
-        if (pageBeers.length < perPage) break;
+    for (let page = 1; page <= maxPages; page += 1) {
+      const url = new URL(`${baseUrl}/beers`);
+      url.searchParams.set('page', String(page));
+      url.searchParams.set('per_page', String(perPage));
+      for (const [key, value] of Object.entries(extraParams)) {
+        url.searchParams.set(key, value);
       }
 
-      return beers;
+      const response = await request(url);
+      if (!response.ok) {
+        throw new HttpError(
+          502,
+          'UPSTREAM_ERROR',
+          `Punk API returned HTTP ${response.status} for the beer request.`,
+        );
+      }
+
+      const payload = await readJson(response);
+      if (!Array.isArray(payload)) {
+        throw new HttpError(502, 'UPSTREAM_ERROR', 'Punk API returned an unexpected payload.');
+      }
+
+      const pageItems = payload.map((item) => map(item as PunkBeer));
+      items.push(...pageItems);
+
+      if (pageItems.length < perPage) break;
+    }
+
+    return items;
+  }
+
+  return {
+    findBeersByName(name) {
+      return walkPages({ beer_name: name }, toBeerSummary);
+    },
+
+    findAllBeers() {
+      return walkPages({}, toCatalogueSourceBeer);
     },
 
     async beerExists(id) {

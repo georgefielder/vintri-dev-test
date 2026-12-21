@@ -95,6 +95,7 @@ describe('app wiring', () => {
         store: createSqliteStore(':memory:'),
         punkApi: {
           findBeersByName: sinon.stub(),
+          findAllBeers: sinon.stub(),
           beerExists: sinon.stub(),
         },
         cache: new BeerCache(60_000),

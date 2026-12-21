@@ -1,5 +1,6 @@
 import { createApp } from './app.js';
 import { BeerCache } from './cache.js';
+import { createCatalogueService } from './catalogue.js';
 import { loadConfig } from './config.js';
 import { createPunkApiClient } from './punkapi.js';
 import { createSqliteStore } from './store.js';
@@ -12,11 +13,16 @@ const punkApi = createPunkApiClient({
   perPage: config.punkApiPerPage,
 });
 const cache = new BeerCache(config.cacheTtlMs);
+const catalogue = createCatalogueService({
+  punkApi,
+  ttlMs: config.catalogueCacheTtlMs,
+});
 
 const app = createApp({
   store,
   punkApi,
   cache,
+  catalogue,
   webDistPath: config.webDistPath,
 });
 

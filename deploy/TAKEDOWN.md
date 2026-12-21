@@ -14,7 +14,7 @@ redirect left behind, no orphan record.
 
 **Nothing else was created for this host** — no Google Analytics property, no Search Console
 property, no Worker route, no Turnstile widget, no Access app, no apex card, no theme
-register row. There is nothing to clean up in Google or on `nodejavascript.com`.
+register row. There is nothing to clean up in Google.
 
 ## Prove it is gone
 

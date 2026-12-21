@@ -6,6 +6,7 @@ export interface Config {
   punkApiTimeoutMs: number;
   punkApiPerPage: number;
   cacheTtlMs: number;
+  catalogueCacheTtlMs: number;
   dbPath: string;
   webDistPath: string;
 }
@@ -44,6 +45,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     punkApiTimeoutMs: readInt(env, 'PUNK_API_TIMEOUT_MS', 8_000, { min: 100 }),
     punkApiPerPage: readInt(env, 'PUNK_API_PER_PAGE', 80, { min: 10, max: 80 }),
     cacheTtlMs: readInt(env, 'CACHE_TTL_MS', 300_000, { min: 1 }),
+    catalogueCacheTtlMs: readInt(env, 'CATALOGUE_CACHE_TTL_MS', 600_000, { min: 1 }),
     dbPath: env.DB_PATH ?? './data/beer-ratings.sqlite',
     webDistPath: env.WEB_DIST_PATH ?? './web/dist',
   };

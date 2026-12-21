@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import type { BeerCache } from '../cache.js';
+import type { CatalogueService } from '../catalogue.js';
 import { HttpError } from '../errors.js';
 import type { PunkApiClient } from '../punkapi.js';
 import type { BeerSummary } from '../types.js';
@@ -8,6 +9,7 @@ export interface BeersRouterDeps {
   punkApi: Pick<PunkApiClient, 'findBeersByName'>;
   cache: Pick<BeerCache, 'get' | 'put'>;
   cacheKey: (name: string) => string;
+  catalogue: Pick<CatalogueService, 'getCatalogue'>;
   inFlight?: Map<string, Promise<BeerSummary[]>>;
 }
 
@@ -19,6 +21,18 @@ export interface BeersRouterDeps {
 export function createBeersRouter(deps: BeersRouterDeps): Router {
   const router = Router();
   const inFlight = deps.inFlight ?? new Map<string, Promise<BeerSummary[]>>();
+
+  // Whole-catalogue view for the browse / category UI (Task 1's endpoint below
+  // remains the name search). Returns every beer with its derived categories.
+  router.get('/catalog', async (_req, res, next) => {
+    try {
+      const result = await deps.catalogue.getCatalogue();
+      res.setHeader('X-Cache', result.cache);
+      res.json(result.catalogue);
+    } catch (error) {
+      next(error);
+    }
+  });
 
   router.get('/', async (req, res, next) => {
     try {

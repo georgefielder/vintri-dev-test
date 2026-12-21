@@ -1,4 +1,4 @@
-import type { BeerSummary, RatingRecord, RatingsResponse } from './types';
+import type { CatalogueResponse, RatingRecord, RatingsResponse } from './types';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -30,18 +30,20 @@ async function toApiError(response: Response): Promise<ApiError> {
   return new ApiError(response.status, 'HTTP_ERROR', `Request failed with HTTP ${response.status}.`);
 }
 
-export interface BeerSearchResult {
-  beers: BeerSummary[];
+export interface CatalogueResult {
+  catalogue: CatalogueResponse;
   cache: string | null;
 }
 
-export async function searchBeers(name: string, xUser: string): Promise<BeerSearchResult> {
-  const response = await fetch(`/api/beers?name=${encodeURIComponent(name)}`, {
+export async function fetchCatalogue(xUser: string): Promise<CatalogueResult> {
+  const response = await fetch('/api/beers/catalog', {
     headers: { 'x-user': xUser, accept: 'application/json' },
   });
   if (!response.ok) throw await toApiError(response);
-  const beers = (await response.json()) as BeerSummary[];
-  return { beers, cache: response.headers.get('X-Cache') };
+  return {
+    catalogue: (await response.json()) as CatalogueResponse,
+    cache: response.headers.get('X-Cache'),
+  };
 }
 
 export async function submitRating(

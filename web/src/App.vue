@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref, watch, type Ref } from 'vue';
 import Button from 'primevue/button';
-import Column from 'primevue/column';
-import DataTable from 'primevue/datatable';
 import Dialog from 'primevue/dialog';
 import InputNumber from 'primevue/inputnumber';
 import InputText from 'primevue/inputtext';
@@ -12,14 +10,21 @@ import Toast from 'primevue/toast';
 import { useToast } from 'primevue/usetoast';
 import BrandMark from './components/BrandMark.vue';
 import {
+  fetchCatalogue,
   fetchRatings as getRatings,
-  searchBeers,
   submitRating as postRating,
 } from './api';
-import type { BeerSummary, RatingsResponse, RatingRecord } from './types';
+import type {
+  CatalogueBeer,
+  CatalogueResponse,
+  FacetValue,
+  RatingRecord,
+  RatingsResponse,
+} from './types';
 
 const STORAGE_KEY = 'vintri-dev-test-x-user';
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
+const PAGE_SIZE = 24;
 
 const toast = useToast();
 
@@ -27,28 +32,24 @@ const storedEmail =
   typeof window !== 'undefined' ? window.localStorage.getItem(STORAGE_KEY) ?? '' : '';
 const email = ref(storedEmail);
 const query = ref('');
-const beers = ref<BeerSummary[]>([]);
-const searchedFor = ref('');
-const cacheHeader = ref<string | null>(null);
-const loading = ref(false);
-const hasSearched = ref(false);
-const errorMessage = ref('');
+const selectedStyles = ref<string[]>([]);
+const selectedStrengths = ref<string[]>([]);
+const selectedEras = ref<string[]>([]);
+const page = ref(1);
+
+const catalogue = ref<CatalogueResponse | null>(null);
+const catalogueLoading = ref(false);
+const catalogueError = ref('');
+const catalogueCache = ref<string | null>(null);
 
 const rateDialogOpen = ref(false);
-const selectedBeer = ref<BeerSummary | null>(null);
+const selectedBeer = ref<CatalogueBeer | null>(null);
 const ratingValue = ref<number | null>(3);
 const comments = ref('');
 const submitting = ref(false);
 const ratingsSummary = ref<RatingsResponse | null>(null);
 
 const emailValid = computed(() => EMAIL_PATTERN.test(email.value.trim()));
-const cacheLabel = computed(() => {
-  if (!cacheHeader.value) return '';
-  return cacheHeader.value === 'HIT' ? 'served from cache' : 'fetched from Punk API';
-});
-const cacheSeverity = computed(() =>
-  cacheHeader.value === 'HIT' ? ('success' as const) : ('secondary' as const),
-);
 
 function saveEmail(): void {
   if (typeof window !== 'undefined') {
@@ -56,45 +57,235 @@ function saveEmail(): void {
   }
 }
 
-function useTerm(term: string): void {
-  query.value = term;
-  void search();
-}
-
-async function search(): Promise<void> {
-  errorMessage.value = '';
-  const name = query.value.trim();
-  if (!emailValid.value) {
-    errorMessage.value = 'Enter a valid email first — it is sent as the x-user header.';
-    return;
-  }
-  if (!name) {
-    errorMessage.value = 'Type a beer name to search for.';
-    return;
-  }
-
-  loading.value = true;
+async function loadCatalogue(): Promise<void> {
+  if (!emailValid.value) return;
+  catalogueLoading.value = true;
+  catalogueError.value = '';
   try {
-    const result = await searchBeers(name, email.value.trim());
-    beers.value = result.beers;
-    cacheHeader.value = result.cache;
-    searchedFor.value = name;
-    hasSearched.value = true;
+    const result = await fetchCatalogue(email.value.trim());
+    catalogue.value = result.catalogue;
+    catalogueCache.value = result.cache;
   } catch (error) {
-    beers.value = [];
-    setError(error);
-    hasSearched.value = true;
-    searchedFor.value = name;
+    catalogueError.value =
+      error instanceof Error ? error.message : 'Could not load the catalogue.';
   } finally {
-    loading.value = false;
+    catalogueLoading.value = false;
   }
 }
 
-function setError(error: unknown): void {
-  errorMessage.value = error instanceof Error ? error.message : 'The request failed.';
+function onEmailInput(): void {
+  saveEmail();
+  if (emailValid.value && catalogue.value === null && !catalogueLoading.value) {
+    void loadCatalogue();
+  }
 }
 
-async function openRate(beer: BeerSummary): Promise<void> {
+onMounted(() => {
+  if (emailValid.value) void loadCatalogue();
+});
+
+const allBeers = computed<CatalogueBeer[]>(() => catalogue.value?.beers ?? []);
+const total = computed(() => catalogue.value?.total ?? allBeers.value.length);
+
+interface SearchableBeer {
+  beer: CatalogueBeer;
+  text: string;
+}
+
+const searchable = computed<SearchableBeer[]>(() =>
+  allBeers.value.map((beer) => ({
+    beer,
+    text: [
+      beer.name,
+      beer.tagline,
+      beer.description,
+      beer.first_brewed,
+      beer.categories.style.join(' '),
+      beer.categories.strength,
+      beer.categories.era,
+      beer.food_pairing.join(' '),
+    ]
+      .join(' ')
+      .toLowerCase(),
+  })),
+);
+
+const tokens = computed<string[]>(() => {
+  const raw = query.value.trim().toLowerCase();
+  if (!raw) return [];
+  return [...new Set(raw.split(/\s+/).filter(Boolean))].slice(0, 5);
+});
+
+function passesFacets(beer: CatalogueBeer): boolean {
+  if (
+    selectedStyles.value.length > 0 &&
+    !beer.categories.style.some((style) => selectedStyles.value.includes(style))
+  ) {
+    return false;
+  }
+  if (
+    selectedStrengths.value.length > 0 &&
+    !selectedStrengths.value.includes(beer.categories.strength)
+  ) {
+    return false;
+  }
+  if (selectedEras.value.length > 0 && !selectedEras.value.includes(beer.categories.era)) {
+    return false;
+  }
+  return true;
+}
+
+function passesFacetsExcept(beer: CatalogueBeer, except: 'style' | 'strength' | 'era'): boolean {
+  if (
+    except !== 'style' &&
+    selectedStyles.value.length > 0 &&
+    !beer.categories.style.some((style) => selectedStyles.value.includes(style))
+  ) {
+    return false;
+  }
+  if (
+    except !== 'strength' &&
+    selectedStrengths.value.length > 0 &&
+    !selectedStrengths.value.includes(beer.categories.strength)
+  ) {
+    return false;
+  }
+  if (
+    except !== 'era' &&
+    selectedEras.value.length > 0 &&
+    !selectedEras.value.includes(beer.categories.era)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function matchCount(text: string, terms: string[]): number {
+  let count = 0;
+  for (const term of terms) {
+    if (text.includes(term)) count += 1;
+  }
+  return count;
+}
+
+interface SearchOutcome {
+  beers: CatalogueBeer[];
+  mode: 'all' | 'any' | 'none';
+}
+
+const searchResult = computed<SearchOutcome>(() => {
+  const terms = tokens.value;
+  const base = searchable.value.filter(({ beer }) => passesFacets(beer));
+  if (terms.length === 0) return { beers: base.map(({ beer }) => beer), mode: 'all' };
+
+  const every = base.filter(({ text }) => terms.every((term) => text.includes(term)));
+  if (every.length > 0) return { beers: every.map(({ beer }) => beer), mode: 'all' };
+
+  const any = base
+    .map(({ beer, text }) => ({ beer, matched: matchCount(text, terms) }))
+    .filter((item) => item.matched > 0)
+    .sort((a, b) => b.matched - a.matched || a.beer.name.localeCompare(b.beer.name))
+    .map((item) => item.beer);
+  return { beers: any, mode: any.length > 0 ? 'any' : 'none' };
+});
+
+const filteredBeers = computed(() => searchResult.value.beers);
+const searchFallback = computed(() => tokens.value.length > 0 && searchResult.value.mode === 'any');
+const hasFacetFilters = computed(
+  () => selectedStyles.value.length + selectedStrengths.value.length + selectedEras.value.length > 0,
+);
+const hasFilters = computed(() => query.value.trim().length > 0 || hasFacetFilters.value);
+
+const pageCount = computed(() => Math.max(1, Math.ceil(filteredBeers.value.length / PAGE_SIZE)));
+const pagedBeers = computed(() =>
+  filteredBeers.value.slice((page.value - 1) * PAGE_SIZE, page.value * PAGE_SIZE),
+);
+const shownFrom = computed(() =>
+  filteredBeers.value.length === 0 ? 0 : (page.value - 1) * PAGE_SIZE + 1,
+);
+const shownTo = computed(() => Math.min(page.value * PAGE_SIZE, filteredBeers.value.length));
+
+watch([tokens, selectedStyles, selectedStrengths, selectedEras], () => {
+  page.value = 1;
+});
+watch(pageCount, (count) => {
+  if (page.value > count) page.value = count;
+});
+
+function goToPage(next: number): void {
+  page.value = Math.min(Math.max(1, next), pageCount.value);
+}
+
+function toggleIn(list: Ref<string[]>, value: string): void {
+  list.value = list.value.includes(value)
+    ? list.value.filter((item) => item !== value)
+    : [...list.value, value];
+}
+
+function toggleStyle(value: string): void {
+  toggleIn(selectedStyles, value);
+}
+
+function toggleStrength(value: string): void {
+  toggleIn(selectedStrengths, value);
+}
+
+function toggleEra(value: string): void {
+  toggleIn(selectedEras, value);
+}
+
+function clearSearch(): void {
+  query.value = '';
+}
+
+function clearAll(): void {
+  query.value = '';
+  selectedStyles.value = [];
+  selectedStrengths.value = [];
+  selectedEras.value = [];
+}
+
+function useToken(term: string): void {
+  query.value = term;
+}
+
+const styleFacet = computed<FacetValue[]>(() => catalogue.value?.facets.style ?? []);
+const strengthFacet = computed<FacetValue[]>(() => catalogue.value?.facets.strength ?? []);
+const eraFacet = computed<FacetValue[]>(() => catalogue.value?.facets.era ?? []);
+
+function countFacetValues(group: 'style' | 'strength' | 'era'): Map<string, number> {
+  const terms = tokens.value;
+  let pool = searchable.value.filter(({ beer }) => passesFacetsExcept(beer, group));
+
+  if (terms.length > 0) {
+    const every = pool.filter(({ text }) => terms.every((term) => text.includes(term)));
+    pool = every.length > 0 ? every : pool.filter(({ text }) => terms.some((term) => text.includes(term)));
+  }
+
+  const counts = new Map<string, number>();
+  for (const { beer } of pool) {
+    if (group === 'style') {
+      for (const style of beer.categories.style) {
+        counts.set(style, (counts.get(style) ?? 0) + 1);
+      }
+    } else if (group === 'strength') {
+      counts.set(beer.categories.strength, (counts.get(beer.categories.strength) ?? 0) + 1);
+    } else {
+      counts.set(beer.categories.era, (counts.get(beer.categories.era) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+const styleCounts = computed(() => countFacetValues('style'));
+const strengthCounts = computed(() => countFacetValues('strength'));
+const eraCounts = computed(() => countFacetValues('era'));
+
+function countFor(counts: Map<string, number>, value: string): number {
+  return counts.get(value) ?? 0;
+}
+
+async function openRate(beer: CatalogueBeer): Promise<void> {
   selectedBeer.value = beer;
   ratingValue.value = 3;
   comments.value = '';
@@ -111,7 +302,7 @@ async function openRate(beer: BeerSummary): Promise<void> {
 
 function newAverage(ratings: RatingRecord[]): number | null {
   if (ratings.length === 0) return null;
-  const sum = ratings.reduce((total, item) => total + item.rating, 0);
+  const sum = ratings.reduce((totalScore, item) => totalScore + item.rating, 0);
   return Math.round((sum / ratings.length) * 100) / 100;
 }
 
@@ -177,6 +368,10 @@ async function submitRating(): Promise<void> {
     submitting.value = false;
   }
 }
+
+function maskReviewer(createdBy: string): string {
+  return createdBy === email.value.trim() ? 'You' : 'A reviewer';
+}
 </script>
 
 <template>
@@ -189,156 +384,331 @@ async function submitRating(): Promise<void> {
     </header>
 
     <main>
-      <section class="hero">
-        <p class="eyebrow">Punk API v3 · Express · TypeScript</p>
-        <h1>Beer search, with a memory.</h1>
-        <p class="lede">
-          Search BrewDog's DIY Dog catalogue through a cached REST endpoint, then rate a beer —
-          validated against the real catalogue and stored in SQLite. Every request carries an
-          <code>x-user</code> email and is logged.
-        </p>
-      </section>
-
-      <section class="card identity" aria-labelledby="identity-title">
-        <div class="card-head">
-          <h2 id="identity-title">Identify yourself</h2>
-          <p>
-            Every API request sends this address in the <code>x-user</code> header. It becomes
-            the author of any rating and the user on the request log. It is kept in this
-            browser only.
-          </p>
-        </div>
-        <div class="field-row">
-          <InputText
-            id="email"
-            v-model="email"
-            type="email"
-            placeholder="you@example.com"
-            class="grow"
-            aria-describedby="email-help"
-            @input="saveEmail"
-          />
-          <Tag
-            :value="emailValid ? 'valid x-user' : 'required'"
-            :severity="emailValid ? 'success' : 'warn'"
-          />
-        </div>
-        <small id="email-help" class="hint">
-          The format check mirrors the middleware: <code>local@domain.tld</code>.
-        </small>
-      </section>
-
-      <section class="card search" aria-labelledby="search-title">
-        <div class="card-head">
-          <h2 id="search-title">Search the catalogue</h2>
-          <p>
-            Try
-            <button class="chip" type="button" @click="useTerm('punk')">punk</button>
-            <button class="chip" type="button" @click="useTerm('ipa')">ipa</button>
-            <button class="chip" type="button" @click="useTerm('stout')">stout</button>
+      <section id="privacy" class="about card" aria-labelledby="about-title">
+        <div class="about-head">
+          <p class="eyebrow">Vintri Technologies · Staff Software Engineer exercise</p>
+          <h1 id="about-title">Beer search, with a memory.</h1>
+          <p class="lede">
+            A TypeScript Express service over the Punk API v3 beer catalogue — search, browse
+            by category, rate a beer, cache what has been computed. A take-home exercise hosted
+            for Vintri's evaluation.
           </p>
         </div>
 
-        <form class="search-form" @submit.prevent="search">
-          <InputText
-            v-model="query"
-            placeholder="Beer name, e.g. punk"
-            aria-label="Beer name"
-            class="grow"
-            data-testid="search-input"
-          />
-          <Button
-            type="submit"
-            label="Search"
-            icon="pi pi-search"
-            :loading="loading"
-            data-testid="search-button"
-          />
-        </form>
-
-        <p v-if="errorMessage" class="error-text" role="alert">{{ errorMessage }}</p>
-
-        <div v-if="hasSearched && !errorMessage" class="result-meta" data-testid="result-meta">
-          <span data-testid="result-count">
-            {{ beers.length }} {{ beers.length === 1 ? 'beer' : 'beers' }} for
-            “{{ searchedFor }}”
-          </span>
-          <Tag
-            v-if="cacheHeader"
-            :value="cacheLabel"
-            :severity="cacheSeverity"
-            data-testid="cache-tag"
-          />
+        <div class="about-grid">
+          <div>
+            <h2>What this is</h2>
+            <p>
+              A take-home exercise for the <b>Vintri Technologies Staff Software Engineer</b>
+              role: an Express + TypeScript API over the Punk API v3 beer catalogue, with
+              SQLite ratings, an <code>x-user</code> request log, caching, tests and this
+              Vue 3 + PrimeVue front end. Built by George Fielder, 21 December 2026. A
+              temporary evaluation site, not a product.
+            </p>
+          </div>
+          <div>
+            <h2>How it was created</h2>
+            <p>
+              Written by George Fielder with AI assistance — the notes say which tools, where
+              and what was checked or rejected:
+              <a href="/AI-USAGE.pdf" target="_blank" rel="noopener">AI-USAGE.pdf</a>
+              (PDF, for people) ·
+              <a
+                href="https://github.com/georgefielder/vintri-dev-test/blob/main/AI-USAGE.md"
+                target="_blank"
+                rel="noopener"
+                >AI-USAGE.md</a
+              >
+              (markdown, for computers). Source and commit history:
+              <a
+                href="https://github.com/georgefielder/vintri-dev-test"
+                target="_blank"
+                rel="noopener"
+                >github.com/georgefielder/vintri-dev-test</a
+              >.
+            </p>
+          </div>
+          <div>
+            <h2>What is stored</h2>
+            <p>
+              In your browser: the email you type, in <code>localStorage</code>, so you do not
+              retype it. On this server: every API request logs the <code>x-user</code> email,
+              method, path, query, IP address, user agent and time; a rating stores the score
+              (1–5), optional comments (up to 1000 characters), the email and the time — in
+              one SQLite file on the host. No cookies, no analytics, no third-party requests.
+            </p>
+          </div>
+          <div>
+            <h2>When to take this down</h2>
+            <p>
+              This host exists only for one evaluation. Take it down — and make the repository
+              private or delete it — when the Vintri evaluation is complete (after the
+              technical interview and decision), or on request. If neither happens, take it
+              down by <b>31 January 2027</b>. Take-down means: remove the DNS record, the
+              systemd service and the Caddy block, delete the SQLite database, then the
+              repository.
+            </p>
+          </div>
         </div>
 
-        <DataTable
-          v-if="beers.length"
-          :value="beers"
-          data-key="id"
-          striped-rows
-          responsive-layout="scroll"
-          class="beer-table"
-        >
-          <Column header="Beer">
-            <template #body="{ data }">
-              <div class="beer-name">
-                <b>{{ data.name }}</b>
-                <span>id {{ data.id }} · first brewed {{ data.first_brewed }}</span>
-              </div>
-            </template>
-          </Column>
-          <Column header="Description">
-            <template #body="{ data }">
-              <p class="desc">{{ data.description }}</p>
-            </template>
-          </Column>
-          <Column header="Food pairing">
-            <template #body="{ data }">
-              <ul class="pairing">
-                <li v-for="pair in data.food_pairing" :key="pair">{{ pair }}</li>
-              </ul>
-            </template>
-          </Column>
-          <Column>
-            <template #body="{ data }">
-              <Button
-                label="Rate"
-                icon="pi pi-star"
-                size="small"
-                outlined
-                :data-testid="'rate-' + data.id"
-                @click="openRate(data)"
-              />
-            </template>
-          </Column>
-        </DataTable>
-
-        <p v-else-if="hasSearched && !errorMessage" class="empty-state">
-          No beers matched that name. The Punk API returns an empty list for unknown terms, and
-          that empty answer is cached too.
-        </p>
-      </section>
-
-      <section id="privacy" class="card privacy" aria-labelledby="privacy-title">
-        <div class="card-head">
-          <h2 id="privacy-title">Privacy</h2>
-        </div>
-        <p>
-          This is a temporary private evaluation site for the Vintri Technologies Staff
-          Software Engineer exercise. It carries no analytics and no tracking: no Google
-          Analytics, no Search Console, no cookies and no third-party requests.
-        </p>
-        <p>
-          What it stores: the email you type (sent as the <code>x-user</code> header) in this
-          browser's <code>localStorage</code>; and on the server the request method, path,
-          query string, IP address, user agent and time, plus any rating and comments you
-          submit. The server data lives in a local SQLite database on the deployment host and
-          is used only for this exercise; it is removed when the site is taken down.
-        </p>
-        <p>
+        <p class="about-foot">
           Contact: <a href="mailto:georgefielder@gmail.com">georgefielder@gmail.com</a> · Last
           updated 21 December 2026.
         </p>
+      </section>
+
+      <section class="card catalogue" aria-labelledby="catalogue-title">
+        <div class="card-head">
+          <h2 id="catalogue-title">Browse the catalogue</h2>
+          <p>
+            Search or select one or more categories — the list updates as you type and click.
+          </p>
+        </div>
+
+        <div class="identity-strip">
+          <label for="email">Your email (sent as the <code>x-user</code> header)</label>
+          <div class="field-row">
+            <InputText
+              id="email"
+              v-model="email"
+              type="email"
+              placeholder="you@example.com"
+              class="grow"
+              aria-describedby="email-help"
+              data-testid="email-input"
+              @input="onEmailInput"
+            />
+            <Tag
+              :value="emailValid ? 'valid x-user' : 'required'"
+              :severity="emailValid ? 'success' : 'warn'"
+            />
+          </div>
+          <small id="email-help" class="hint">
+            Kept in this browser so you do not retype it; every API request sends it.
+          </small>
+        </div>
+
+        <div v-if="!emailValid" class="state-panel">
+          Enter a valid email to load the catalogue — the middleware requires
+          <code>x-user</code> on every API request.
+        </div>
+
+        <div v-else-if="catalogueLoading" class="state-panel" data-testid="loading-state">
+          Loading the beer catalogue from Punk API…
+        </div>
+
+        <div v-else-if="catalogueError" class="state-panel error-text" role="alert">
+          {{ catalogueError }}
+          <Button label="Retry" size="small" data-testid="retry-button" @click="loadCatalogue" />
+        </div>
+
+        <template v-else-if="catalogue">
+          <form class="search-form" role="search" @submit.prevent>
+            <InputText
+              v-model="query"
+              placeholder="Search 415 beers — try “punk stout”"
+              aria-label="Search beers"
+              class="grow"
+              data-testid="search-input"
+            />
+            <Button
+              v-if="query"
+              type="button"
+              label="Clear"
+              icon="pi pi-times"
+              text
+              data-testid="clear-search"
+              @click="clearSearch"
+            />
+          </form>
+
+          <div class="filters">
+            <fieldset class="facet-group">
+              <legend>Style</legend>
+              <div class="facet-chips">
+                <button
+                  v-for="facet in styleFacet"
+                  :key="facet.value"
+                  type="button"
+                  class="facet-chip"
+                  :class="{ active: selectedStyles.includes(facet.value) }"
+                  :aria-pressed="selectedStyles.includes(facet.value)"
+                  :data-testid="'facet-style-' + facet.value"
+                  @click="toggleStyle(facet.value)"
+                >
+                  {{ facet.value }}
+                  <span class="facet-count">{{ countFor(styleCounts, facet.value) }}</span>
+                </button>
+              </div>
+            </fieldset>
+
+            <fieldset class="facet-group">
+              <legend>Strength</legend>
+              <div class="facet-chips">
+                <button
+                  v-for="facet in strengthFacet"
+                  :key="facet.value"
+                  type="button"
+                  class="facet-chip"
+                  :class="{ active: selectedStrengths.includes(facet.value) }"
+                  :aria-pressed="selectedStrengths.includes(facet.value)"
+                  :data-testid="'facet-strength-' + facet.value"
+                  @click="toggleStrength(facet.value)"
+                >
+                  {{ facet.value }}
+                  <span class="facet-count">{{ countFor(strengthCounts, facet.value) }}</span>
+                </button>
+              </div>
+            </fieldset>
+
+            <fieldset class="facet-group">
+              <legend>First brewed</legend>
+              <div class="facet-chips">
+                <button
+                  v-for="facet in eraFacet"
+                  :key="facet.value"
+                  type="button"
+                  class="facet-chip"
+                  :class="{ active: selectedEras.includes(facet.value) }"
+                  :aria-pressed="selectedEras.includes(facet.value)"
+                  :data-testid="'facet-era-' + facet.value"
+                  @click="toggleEra(facet.value)"
+                >
+                  {{ facet.value }}
+                  <span class="facet-count">{{ countFor(eraCounts, facet.value) }}</span>
+                </button>
+              </div>
+            </fieldset>
+          </div>
+
+          <div class="result-meta">
+            <p class="result-count" aria-live="polite" data-testid="result-count">
+              <template v-if="filteredBeers.length === 0">No beers</template>
+              <template v-else>
+                Showing {{ shownFrom }}–{{ shownTo }} of {{ filteredBeers.length }}
+                {{ filteredBeers.length === 1 ? 'beer' : 'beers' }}
+                <template v-if="filteredBeers.length !== total"> of {{ total }}</template>
+              </template>
+            </p>
+            <div class="result-actions">
+              <Button
+                v-if="hasFilters"
+                label="Clear all"
+                icon="pi pi-filter-slash"
+                size="small"
+                text
+                data-testid="clear-all"
+                @click="clearAll"
+              />
+              <Tag
+                v-if="catalogueCache"
+                :value="catalogueCache === 'HIT' ? 'catalogue from cache' : 'catalogue from Punk API'"
+                :severity="catalogueCache === 'HIT' ? 'success' : 'secondary'"
+                data-testid="cache-tag"
+              />
+            </div>
+          </div>
+
+          <p v-if="searchFallback" class="fallback-note" data-testid="search-fallback">
+            No beer matches all of “{{ query.trim() }}” — showing beers matching any word
+            instead. Try:
+            <button
+              v-for="term in tokens"
+              :key="term"
+              type="button"
+              class="chip"
+              @click="useToken(term)"
+            >
+              {{ term }}
+            </button>
+          </p>
+
+          <div v-if="filteredBeers.length === 0" class="empty-state" data-testid="empty-state">
+            <p>
+              No beers match<span v-if="query.trim()"> “{{ query.trim() }}”</span
+              ><span v-if="hasFacetFilters"> with these categories</span>.
+            </p>
+            <Button label="Clear all filters" size="small" @click="clearAll" />
+          </div>
+
+          <ul v-else class="beer-list">
+            <li v-for="beer in pagedBeers" :key="beer.id" class="beer-item">
+              <article class="beer-card">
+                <header class="beer-head">
+                  <div>
+                    <h3>{{ beer.name }}</h3>
+                    <p class="beer-meta">
+                      #{{ beer.id }} · first brewed {{ beer.first_brewed || '—'
+                      }}<template v-if="beer.abv !== null"> · {{ beer.abv }}% ABV</template>
+                    </p>
+                  </div>
+                  <Button
+                    label="Rate"
+                    icon="pi pi-star"
+                    size="small"
+                    outlined
+                    :data-testid="'rate-' + beer.id"
+                    @click="openRate(beer)"
+                  />
+                </header>
+                <p v-if="beer.tagline" class="beer-tagline">{{ beer.tagline }}</p>
+                <p class="beer-desc">{{ beer.description }}</p>
+                <div class="tag-row" aria-label="Categories">
+                  <Tag
+                    v-for="style in beer.categories.style"
+                    :key="style"
+                    :value="style"
+                    severity="warn"
+                  />
+                  <Tag :value="beer.categories.strength" severity="secondary" />
+                  <Tag :value="beer.categories.era" severity="secondary" />
+                </div>
+                <details v-if="beer.food_pairing.length" class="pairing-details">
+                  <summary>Food pairing ({{ beer.food_pairing.length }})</summary>
+                  <ul>
+                    <li v-for="pair in beer.food_pairing" :key="pair">{{ pair }}</li>
+                  </ul>
+                </details>
+              </article>
+            </li>
+          </ul>
+
+          <nav v-if="pageCount > 1" class="pager" aria-label="Catalogue pages">
+            <Button
+              icon="pi pi-angle-double-left"
+              text
+              size="small"
+              aria-label="First page"
+              :disabled="page === 1"
+              @click="goToPage(1)"
+            />
+            <Button
+              icon="pi pi-angle-left"
+              text
+              size="small"
+              aria-label="Previous page"
+              :disabled="page === 1"
+              @click="goToPage(page - 1)"
+            />
+            <span class="pager-text">Page {{ page }} of {{ pageCount }}</span>
+            <Button
+              icon="pi pi-angle-right"
+              text
+              size="small"
+              aria-label="Next page"
+              :disabled="page === pageCount"
+              @click="goToPage(page + 1)"
+            />
+            <Button
+              icon="pi pi-angle-double-right"
+              text
+              size="small"
+              aria-label="Last page"
+              :disabled="page === pageCount"
+              @click="goToPage(pageCount)"
+            />
+          </nav>
+        </template>
       </section>
     </main>
 
@@ -351,8 +721,10 @@ async function submitRating(): Promise<void> {
         </span>
       </div>
       <p class="footer-links">
-        <a href="https://nodejavascript.com/" rel="noopener">nodejavascript.com</a> ·
-        <a href="#privacy">Privacy</a>
+        <a href="https://github.com/georgefielder/vintri-dev-test" rel="noopener"
+          >github.com/georgefielder/vintri-dev-test</a
+        >
+        · <a href="#privacy">About &amp; privacy</a>
       </p>
       <p class="footer-copy">© 2026 k7m3x9q2.georgefielder.com. All rights reserved.</p>
     </footer>
@@ -401,8 +773,9 @@ async function submitRating(): Promise<void> {
                 >{{ '★'.repeat(rating.rating)
                 }}<span class="dim">{{ '★'.repeat(5 - rating.rating) }}</span></span
               >
+              <span class="visually-hidden">{{ rating.rating }} out of 5</span>
               <span v-if="rating.comments" class="comment">{{ rating.comments }}</span>
-              <small>{{ rating.createdBy }}</small>
+              <small>{{ maskReviewer(rating.createdBy) }}</small>
             </li>
           </ul>
         </div>

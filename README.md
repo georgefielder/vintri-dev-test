@@ -10,6 +10,7 @@ TypeScript REST API over the Punk API v3, an embedded SQLite store, an `x-user` 
 Mocha/Chai/Sinon unit tests, caching — and the bonus Vue 3 + Vite + PrimeVue v4 front end.
 
 **Live demo (temporary evaluation host):** <https://k7m3x9q2.georgefielder.com/>
+**Source:** <https://github.com/georgefielder/vintri-dev-test>
 
 ## What it does
 
@@ -17,6 +18,9 @@ Mocha/Chai/Sinon unit tests, caching — and the bonus Vue 3 + Vite + PrimeVue v
   beer and returns **only** `id`, `name`, `description`, `first_brewed`, `food_pairing`.
   Results are cached in memory (`memory-cache`, 5-minute TTL) and the response says whether
   it was a hit (`X-Cache: HIT|MISS`).
+- **`GET /api/beers/catalog`** — the whole 415-beer catalogue with categories derived from
+  the data (style from name/tagline/description, strength from ABV, first-brewed era), plus
+  facet counts. Cached for 10 minutes; this is what the browse/filter UI reads.
 - **`POST /api/beers/:id/ratings`** — validates that the beer exists in the Punk API
   catalogue and that `rating` is an integer 1–5, then persists `{ rating, comments }` in
   `node:sqlite`.
@@ -25,8 +29,11 @@ Mocha/Chai/Sinon unit tests, caching — and the bonus Vue 3 + Vite + PrimeVue v
   under `/api`: it requires an `x-user` header holding a valid email address
   (`local@domain.tld`) and persists the x-user plus request details (method, path, query,
   IP, user agent, time) to the same store.
-- **Vue 3 + Vite + PrimeVue v4** front end — search beers, see whether the answer came from
-  cache, submit a rating and read existing ratings.
+- **Vue 3 + Vite + PrimeVue v4** front end — browse all 415 beers, search instantly
+  (multi-word queries fall back to any-word matches), filter by one or many categories
+  (style / strength / first brewed), submit a rating and read existing ratings. The
+  about/privacy card is the first thing on the page, with links to the repo and to
+  `AI-USAGE.pdf` / `AI-USAGE.md`.
 
 ## Setup and run
 
@@ -53,9 +60,10 @@ npm run web:dev    # Vite on http://127.0.0.1:5173, proxies /api to :3000
 Tests:
 
 ```bash
-npm test           # Mocha + Chai + Sinon: 43 tests
+npm test           # Mocha + Chai + Sinon: 54 tests
 npm run typecheck
-npm run test:e2e   # Playwright smoke against a running server: 4 tests
+npm run test:e2e   # Playwright smoke against a running server: 6 tests
+npm run docs:pdf   # regenerate web/public/AI-USAGE.pdf from AI-USAGE.md
 ```
 
 The e2e suite needs the server running (`npm start` in another terminal). It skips with a
@@ -104,6 +112,41 @@ Response header: `X-Cache: HIT` or `MISS` (the UI shows the same as a tag).
 
 Errors: `400 INVALID_NAME` · `400 INVALID_X_USER` · `502 UPSTREAM_ERROR` ·
 `502 UPSTREAM_UNAVAILABLE`.
+
+### `GET /api/beers/catalog`
+
+The whole catalogue, cached for 10 minutes (`CATALOGUE_CACHE_TTL_MS`), for browse and
+category filtering. Every beer carries the five Task 1 fields plus `tagline`, `abv` and
+derived `categories`:
+
+```json
+{
+  "total": 415,
+  "beers": [
+    {
+      "id": 1,
+      "name": "Punk IPA 2007 - 2010",
+      "description": "…",
+      "first_brewed": "04/2007",
+      "food_pairing": ["…"],
+      "tagline": "Post Modern Classic. Spiky. Tropical. Hoppy.",
+      "abv": 6,
+      "categories": { "style": ["IPA"], "strength": "Strong (6–8%)", "era": "2005–2009" }
+    }
+  ],
+  "facets": {
+    "style": [{ "value": "IPA", "count": 134 }],
+    "strength": [{ "value": "Standard (4–6%)", "count": 119 }],
+    "era": [{ "value": "2015–2019", "count": 242 }]
+  }
+}
+```
+
+Punk API v3 has no style field, so `src/categories.ts` derives the facets: style keywords
+from name + tagline (description as fallback, `Other` when nothing matches), ABV bands
+(Alcohol-free ≤0.5% · Session <4% · Standard 4–6% · Strong 6–8% · Imperial 8%+), and
+first-brewed eras parsed from both `MM/YYYY` and `YYYY` values. Response header `X-Cache:
+HIT|MISS`.
 
 ### `POST /api/beers/:id/ratings`
 
@@ -165,18 +208,23 @@ src/
   config.ts             Environment parsing — fails fast on a bad number
   punkapi.ts            Punk API v3 client: pagination, field projection, upstream error mapping
   cache.ts              BeerCache over memory-cache + normalised cache key
+  categories.ts         Style / strength / era derivation and facet building
+  catalogue.ts          Whole-catalogue service with its own cache + in-flight coalescing
   store.ts              node:sqlite store: ratings and request_log tables
   middleware/xUser.ts   Task 3 middleware module
-  routes/beers.ts       Task 1 + Task 5 endpoint
+  routes/beers.ts       Task 1 + Task 5 endpoint, and GET /api/beers/catalog
   routes/ratings.ts     Task 2 endpoint
 test/
   xUser.test.ts         Task 4 — the middleware module (mocha, chai, sinon)
-  beers.test.ts         Task 1 + 5 endpoint, caching, coalescing, errors
+  beers.test.ts         Task 1 + 5 endpoint, catalogue route, caching, coalescing, errors
   ratings.test.ts       Task 2 validation and persistence
   punkapi.test.ts       v3 client: pagination, mapping, error paths
+  categories.test.ts    style / strength / era derivation and facet counts
+  catalogue.test.ts     catalogue cache, coalescing and failure retry
   store.test.ts         SQLite persistence across reopen
-  app.test.ts           wiring, error shape, security headers
+  app.test.ts           wiring, error shape, security headers, SPA serving
   e2e.test.mjs          Playwright browser smoke
+scripts/                build-ai-usage-pdf.mjs (AI-USAGE.md → web/public/AI-USAGE.pdf)
 web/                    Vue 3 + Vite + PrimeVue v4 front end (bonus)
 deploy/                 systemd unit, Caddy block, deploy script, take-down list
 ```
@@ -191,6 +239,7 @@ deploy/                 systemd unit, Caddy block, deploy script, take-down list
 | 4 — middleware unit tests | `test/xUser.test.ts` (mocha · chai · sinon) | — |
 | 5 — caching | `src/cache.ts`, `src/routes/beers.ts` | `test/beers.test.ts` |
 | Bonus — Vue 3 + Vite + PrimeVue v4 | `web/` | `test/e2e.test.mjs` |
+| Extension — catalogue + categories | `src/categories.ts`, `src/catalogue.ts`, `GET /api/beers/catalog` | `test/categories.test.ts`, `test/catalogue.test.ts`, `test/beers.test.ts` |
 
 ### Decisions and trade-offs
 
@@ -214,6 +263,18 @@ deploy/                 systemd unit, Caddy block, deploy script, take-down list
   double `@` and empty labels are rejected. The accepted value is trimmed and stored
   verbatim (case preserved) as the author of a rating.
 - **`X-Cache`** makes Task 5 observable from curl and from the UI.
+- **The UI loads the catalogue once and filters in the browser.** 415 beers is small
+  enough that filtering (search + multi-select categories) is instant and offline after one
+  request to `GET /api/beers/catalog`. `GET /api/beers?name=` keeps its Task 1 contract for
+  the API itself.
+- **Multi-word search:** tokens are matched with AND first; when no beer matches every
+  word (e.g. "Punk IPA Stout") the UI falls back to any-word matches ranked by words
+  matched, says so, and offers each word as a clickable term.
+- **Categories are derived, not invented:** Punk API v3 has no style field, so
+  `src/categories.ts` reads style words from the name + tagline (description as fallback,
+  `Other` otherwise), bands ABV into five strength groups, and parses first-brewed years
+  (both `MM/YYYY` and `YYYY`) into eras. Counts shown on the chips are live: they answer
+  "how many beers would this selection leave me with".
 - **No cookies and no analytics** anywhere in the app — see Deployment.
 
 ## Environment variables
@@ -225,7 +286,8 @@ deploy/                 systemd unit, Caddy block, deploy script, take-down list
 | `PUNK_API_BASE_URL` | `https://punkapi.dev/api/v3` | |
 | `PUNK_API_TIMEOUT_MS` | `8000` | |
 | `PUNK_API_PER_PAGE` | `80` | 10–80 (Punk's maximum) |
-| `CACHE_TTL_MS` | `300000` | 5 minutes |
+| `CACHE_TTL_MS` | `300000` | 5 minutes — search results |
+| `CATALOGUE_CACHE_TTL_MS` | `600000` | 10 minutes — whole catalogue |
 | `DB_PATH` | `./data/beer-ratings.sqlite` | created on first start |
 | `WEB_DIST_PATH` | `./web/dist` | built front end; SPA fallback is only wired when `index.html` exists |
 
@@ -236,22 +298,28 @@ the `dvs-sites` droplet (systemd service on 127.0.0.1:4185, Caddy reverse proxy,
 Cloudflare-proxied A record). Full steps: [deploy/README.md](deploy/README.md).
 Take-down checklist: [deploy/TAKEDOWN.md](deploy/TAKEDOWN.md).
 
-The deployment follows the nodejavascript.com site rules that apply — hashed assets
-`immutable`, every other response `Cache-Control: no-store` so a deploy is visible on the
-next request, no `www`, DNS created at deployment, `redir /index.html /`, clean removal —
-with two **deliberate exceptions for this exercise**:
+The deployment follows the deployment rules that apply — hashed assets `immutable`, every
+other response `Cache-Control: no-store` so a deploy is visible on the next request, no
+`www`, DNS created at deployment, `redir /index.html /`, clean removal — with two
+**deliberate exceptions for this exercise**:
 
 - **no Google Analytics**
 - **no Google Search Console**
 
 There are no cookies either, and `robots.txt` disallows crawling plus `X-Robots-Tag:
-noindex, nofollow` is set at the proxy while the host is private.
+noindex, nofollow` is set at the proxy. The about/privacy card at the top of the page
+carries the take-down instruction (after the Vintri evaluation, or by 31 January 2027).
 
 ## AI assistance
 
-Read [AI-USAGE.md](AI-USAGE.md) — what AI tools were used, where, and what was checked,
-changed or rejected.
+Read [AI-USAGE.md](AI-USAGE.md) — or the human-readable [AI-USAGE.pdf](web/public/AI-USAGE.pdf)
+that is served at `/AI-USAGE.pdf` on the live site. It covers what AI tools were used,
+where, and what was checked, changed or rejected.
+
+## Repository
+
+<https://github.com/georgefielder/vintri-dev-test> — public, MIT.
 
 ## Portfolio
 
-[georgefielder.com](https://georgefielder.com/) · [nodejavascript.com](https://nodejavascript.com/)
+[georgefielder.com](https://georgefielder.com/)
