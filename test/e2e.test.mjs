@@ -75,7 +75,7 @@ async function resultText() {
 test('loads with the about/privacy section first, no Node.js branding and no analytics', async (t) => {
   if (!browser) return t.skip(skipReason);
 
-  assert.equal(await page.title(), 'k7m3x9q2.georgefielder.com');
+  assert.match(await page.title(), /^Beer search.*k7m3x9q2\.georgefielder\.com$/);
   assert.equal(await page.locator('main > section').first().getAttribute('id'), 'privacy');
   assert.equal(await page.locator('h1').count(), 1);
   assert.match(await page.locator('h1').innerText(), /memory/i);
