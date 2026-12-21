@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch, type Ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch, type Ref } from 'vue';
 import Button from 'primevue/button';
 import Dialog from 'primevue/dialog';
 import InputText from 'primevue/inputtext';
@@ -153,9 +153,12 @@ function onEmailInput(): void {
   }
 }
 
+onUnmounted(() => window.removeEventListener('resize', onResize));
+
 const pipeCanvas = ref<HTMLCanvasElement | null>(null);
 
 onMounted(() => {
+  window.addEventListener('resize', onResize, { passive: true });
   if (emailValid.value) void loadCatalogue();
 
   const idle =
@@ -298,6 +301,16 @@ function hasMoreDescription(beerId: number): boolean {
   return longDescriptions.value.has(beerId);
 }
 
+/** Arrow keys move the focus round the star radiogroup; choosing still takes a click. */
+function moveStarFocus(delta: number): void {
+  const current = hoverRating.value ?? ratingValue.value ?? 1;
+  const next = Math.min(5, Math.max(1, current + delta));
+  hoverRating.value = next;
+  void nextTick(() => {
+    document.querySelector<HTMLButtonElement>(`[data-testid="star-${next}"]`)?.focus();
+  });
+}
+
 function toggleDescription(beerId: number): void {
   if (!longDescriptions.value.has(beerId)) return;
   const next = new Set(expandedDescriptions.value);
@@ -309,14 +322,18 @@ function toggleDescription(beerId: number): void {
 /** A card's description is only offered as expandable when the clamp really hides text. */
 function measureClampedDescriptions(): void {
   const found = new Set<number>();
-  document.querySelectorAll<HTMLElement>('.beer-desc-clamped').forEach((node) => {
+  document.querySelectorAll<HTMLElement>('.beer-desc').forEach((node) => {
     const beerId = Number(node.dataset.beerId);
-    if (Number.isFinite(beerId) && node.scrollHeight > node.clientHeight + 1) found.add(beerId);
+    if (!Number.isFinite(beerId)) return;
+    // an expanded description is not clamped: it stays expandable so it can be collapsed again
+    if (
+      expandedDescriptions.value.has(beerId) ||
+      node.scrollHeight > node.clientHeight + 1
+    ) {
+      found.add(beerId);
+    }
   });
-  if (found.size === 0) return;
-  const next = new Set(longDescriptions.value);
-  for (const beerId of found) next.add(beerId);
-  if (next.size !== longDescriptions.value.size) longDescriptions.value = next;
+  if (found.size !== longDescriptions.value.size) longDescriptions.value = found;
 }
 
 watch(pagedBeers, async () => {
@@ -324,8 +341,17 @@ watch(pagedBeers, async () => {
   measureClampedDescriptions();
 });
 
+let resizeTimer: number | undefined;
+function onResize(): void {
+  window.clearTimeout(resizeTimer);
+  resizeTimer = window.setTimeout(measureClampedDescriptions, 150);
+}
+
 function goToPage(next: number): void {
   page.value = Math.min(Math.max(1, next), pageCount.value);
+  void nextTick(() => {
+    document.querySelector('.beer-list')?.scrollIntoView({ block: 'start' });
+  });
 }
 
 function toggleFacet(group: FacetGroupKey, value: string): void {
@@ -515,6 +541,7 @@ function maskReviewer(createdBy: string): string {
 
 <template>
   <div class="site">
+    <a class="skip-link" href="#catalogue">Skip to the catalogue</a>
     <div class="backdrop" aria-hidden="true">
       <canvas ref="pipeCanvas" class="pipe-canvas"></canvas>
     </div>
@@ -602,7 +629,7 @@ function maskReviewer(createdBy: string): string {
         </p>
       </section>
 
-      <section class="card catalogue" aria-labelledby="catalogue-title">
+      <section id="catalogue" class="card catalogue" aria-labelledby="catalogue-title">
         <div class="card-head">
           <h2 id="catalogue-title">Browse the catalogue</h2>
           <p>
@@ -657,17 +684,20 @@ function maskReviewer(createdBy: string): string {
           <form class="search-form" role="search" @submit.prevent>
             <InputText
               v-model="query"
-              placeholder="Search 415 beers — try “punk stout”"
+              :placeholder="`Search ${total} beers — try “punk stout”`"
+              type="search"
+              enterkeyhint="search"
               aria-label="Search beers"
               class="grow"
               data-testid="search-input"
             />
             <Button
-              v-if="query"
               type="button"
               label="Clear"
               icon="pi pi-times"
               text
+              :class="{ 'is-idle': !query }"
+              :disabled="!query"
               data-testid="clear-search"
               @click="clearSearch"
             />
@@ -820,7 +850,7 @@ function maskReviewer(createdBy: string): string {
                   >
                     {{ isDescriptionExpanded(beer.id) ? 'Show less' : 'Read more' }}
                   </button>
-                  <div class="tag-row" aria-label="Categories">
+                  <div class="tag-row" role="group" aria-label="Categories">
                     <Tag
                       v-for="style in beer.categories.style"
                       :key="style"
@@ -922,12 +952,15 @@ function maskReviewer(createdBy: string): string {
               role="radio"
               :aria-checked="ratingValue === star"
               :aria-label="`${star} star${star === 1 ? '' : 's'}`"
+              :tabindex="star === (ratingValue || 1) ? 0 : -1"
               :disabled="submitting"
               :data-testid="'star-' + star"
               @mouseenter="hoverRating = star"
               @mouseleave="hoverRating = null"
               @focus="hoverRating = star"
               @blur="hoverRating = null"
+              @keydown.left.prevent="moveStarFocus(-1)"
+              @keydown.right.prevent="moveStarFocus(1)"
               @click="chooseRating(star)"
             >
               <span aria-hidden="true">★</span>

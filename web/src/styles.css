@@ -180,6 +180,28 @@ main {
 /* About / privacy — the first thing on the page */
 .about {
   margin-top: 8px;
+  scroll-margin-top: 72px;
+}
+
+/* the Clear button keeps its space when there is nothing to clear, so typing does not jump */
+.clear-search.is-idle {
+  visibility: hidden;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 12px;
+  z-index: 20;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #1b0d02;
+  font-weight: 600;
+}
+
+.skip-link:focus {
+  left: 20px;
 }
 
 .about-head {
@@ -470,6 +492,7 @@ h1 {
 .beer-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  scroll-margin-top: 72px;
   gap: 14px;
   margin: 16px 0 0;
   padding: 0;
@@ -531,10 +554,15 @@ h1 {
   gap: 12px;
 }
 
+.beer-head > div {
+  min-width: 0;
+}
+
 .beer-head h3 {
   margin: 0 0 2px;
   font-size: 1.05rem;
   line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .beer-meta {
@@ -610,6 +638,7 @@ h1 {
 
 .pager {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 6px;
@@ -620,6 +649,7 @@ h1 {
   margin: 0 8px;
   font-size: 0.88rem;
   color: var(--ink-muted);
+  white-space: nowrap;
 }
 
 /* Rating dialog */
@@ -645,7 +675,7 @@ h1 {
   padding: 2px 4px;
   border: 0;
   background: none;
-  color: #33506a;
+  color: #6f8aa3;
   font-size: 2rem;
   line-height: 1;
   cursor: pointer;
@@ -675,11 +705,6 @@ h1 {
 .star-text {
   margin-left: 8px;
   font-size: 0.9rem;
-  color: var(--ink-muted);
-}
-
-.hint {
-  font-size: 0.8rem;
   color: var(--ink-muted);
 }
 
@@ -715,11 +740,12 @@ h1 {
 }
 
 .stars .dim {
-  color: #33506a;
+  color: #6f8aa3;
 }
 
 .comment {
   color: var(--ink);
+  overflow-wrap: anywhere;
 }
 
 .ratings-preview small {
@@ -754,49 +780,11 @@ h1 {
 }
 
 @media (max-width: 860px) {
-  .beer-list {
-    grid-template-columns: 1fr;
-  }
-
   .about-grid {
     grid-template-columns: 1fr;
   }
-}
 
-@media (max-width: 760px) {
-  .search-form,
-  .field-row {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  /* the chips scroll sideways, so the beers are not a screen and a half down the page.
-     A fieldset's min-inline-size is min-content by default: without the reset the nowrap
-     row would widen the whole page instead of scrolling inside it. */
-  .facet-group {
-    min-inline-size: 0;
-  }
-
-  .facet-chips {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    padding-bottom: 4px;
-    scroll-snap-type: x proximity;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-  }
-
-  .facet-chips::-webkit-scrollbar {
-    display: none;
-  }
-
-  .facet-chip {
-    flex: 0 0 auto;
-    min-height: 44px;
-    scroll-snap-align: start;
-  }
-
-  /* 44px is the smallest comfortable finger target */
+  /* touch targets hold from phone up to tablet portrait, where the layout is still single column */
   .star-button {
     padding: 6px 5px;
   }
@@ -811,16 +799,127 @@ h1 {
     min-height: 44px;
   }
 
-  .chip {
-    min-height: 40px;
+  .chip,
+  .filter-chip {
+    min-height: 44px;
   }
 
-  .filter-chip {
-    min-height: 40px;
+  .beer-head .p-button {
+    min-height: 44px;
+  }
+
+  .facet-chip {
+    min-height: 44px;
+  }
+
+  .read-more,
+  .pairing-details summary {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 760px) {
+  .search-form,
+  .field-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  /* PrimeVue pins the toast to 25rem wide; on a phone that puts its left edge off screen */
+  .p-toast.p-toast-bottom-right {
+    width: auto !important;
+    left: 12px !important;
+    right: 12px !important;
+    bottom: 12px !important;
+  }
+
+  .field-row > .p-tag {
+    align-self: flex-start;
+  }
+
+  /* the chips scroll sideways, so the beers are not a screen and a half down the page.
+     A fieldset's min-inline-size is min-content by default: without the reset the nowrap
+     row would widen the whole page instead of scrolling inside it. */
+  .facet-group {
+    min-inline-size: 0;
+  }
+
+  .facet-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 4px 2px;
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .facet-chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .facet-chip {
+    flex: 0 0 auto;
+    scroll-snap-align: start;
   }
 
   .beer-thumb {
     width: 40px;
+  }
+
+  /* the privacy card is first, so keep it compact enough that the catalogue is not far below */
+  .about h1 {
+    font-size: 1.75rem;
+  }
+
+  .about .lede {
+    font-size: 0.98rem;
+  }
+
+  .about-grid {
+    gap: 12px;
+  }
+
+  .about-grid p,
+  .about-grid li {
+    font-size: 0.88rem;
+    line-height: 1.5;
+  }
+
+  .about-head {
+    margin-bottom: 12px;
+  }
+
+  .about-grid {
+    padding-top: 12px;
+  }
+}
+
+@media (max-width: 640px) {
+  .beer-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  main {
+    padding: 20px 14px 56px;
+  }
+
+  .card {
+    padding: 16px;
+  }
+}
+
+@media (max-width: 420px) {
+  .star-input {
+    flex-wrap: wrap;
+  }
+
+  .star-text {
+    flex-basis: 100%;
+    margin-left: 0;
   }
 }
 
