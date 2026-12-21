@@ -72,7 +72,7 @@ Condensed examples of the instructions given to the assistant:
 
 ```
 npm run typecheck      # tsc on src + tests → clean
-npm test               # 42 passing (mocha, chai, sinon)
+npm test               # 43 passing (mocha, chai, sinon)
 npm run build          # clean
 npm --prefix web run build  # vue-tsc + vite build → clean
 npm run test:e2e       # 4 passing against a local server in real Chrome

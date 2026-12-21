@@ -53,7 +53,7 @@ npm run web:dev    # Vite on http://127.0.0.1:5173, proxies /api to :3000
 Tests:
 
 ```bash
-npm test           # Mocha + Chai + Sinon: 42 tests
+npm test           # Mocha + Chai + Sinon: 43 tests
 npm run typecheck
 npm run test:e2e   # Playwright smoke against a running server: 4 tests
 ```
