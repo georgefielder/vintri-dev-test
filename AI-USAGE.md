@@ -57,6 +57,11 @@ Everything generated was run. The failures the checks caught and what was done a
 | search report ("Spike" found one beer) | a raw substring scan cannot match "Spiky", and 415 beers hold exactly one literal "spike" | word-prefix matching on a stemmed query (`spike`→`spik`): 3 results, and `hops` → 194 rather than 106 |
 | `npm test` timing | the suite passed in 287 ms and then sat for a minute: `memory-cache`'s TTL timer is not `unref`d, so the catalogue's 60 s TTL kept Node alive | Mocha runs with `--exit` |
 | first attempt at the rating stars | PrimeVue's `Rating` toggles the score to null when the same star is clicked again and pre-selects a value | own radiogroup of five buttons: hover previews, click sets the score and saves, nothing is pre-selected until a star is chosen |
+| first screenshot of the live background | the canvas sat at `z-index: 0` **inside** `.site`'s stacking context, so it painted over the text rather than behind it | `.backdrop` is `position: fixed; z-index: -1`; the cards got a navy plate and the catalogue card is solid, so the lines never run through the words |
+| `npm --prefix web run build` after adding three.js | the main bundle jumped from 392 kB to 875 kB | `import('./pipeScene')` from a `requestIdleCallback` after `load` — three.js is its own 484 kB chunk and the main bundle is back to 392 kB |
+| first render of the pipeline wire | a vertical riser is parallel to the world up vector, so the cross product that lays out its rings was zero and the geometry came back NaN | the reference vector flips to `(1,0,0)` when the segment is near-vertical |
+| reduced-motion check of the backdrop | the canvas path must not be the only picture a visitor sees | `public/pipe-plate.svg` is the same pipeline drawn once (same geometry, same camera) and is the stylesheet picture; the scene returns before the renderer is created when `prefers-reduced-motion: reduce` matches |
+| e2e suite | an animated canvas in a headless browser is drawn in software at a high CPU cost | the shared context emulates reduced motion (the still plate); one test opens its own `no-motion-preference` context to exercise the live canvas |
 
 Rejected or deliberately not done:
 
@@ -119,6 +124,14 @@ Condensed examples of the instructions given to the assistant:
 > content. And make the ellipsis on a truncated description clickable so the whole text
 > can be read.
 
+> Look at the nodejavascript.com site standard for the background rules: align the colours
+> with Vintri's own site and turn their pipeline image into a Three.js effect — neon dots
+> that follow the lines — with a still plate for reduced motion and no WebGL.
+
+> Remove the Easter egg link from the README; it must exist in the repo and nowhere else.
+> Make the catalogue card fully opaque so the background animation is not visible through it,
+> and make the "enter a valid email" message read as a proper call to action.
+
 ## Verification run in this session
 
 ```
@@ -127,5 +140,5 @@ npm test               # 70 passing (mocha, chai, sinon)
 npm run build          # clean
 npm --prefix web run build  # vue-tsc + vite build → clean
 npm run docs:pdf       # AI-USAGE.md → web/public/AI-USAGE.pdf
-npm run test:e2e       # 9 passing against a local server in real Chrome
+npm run test:e2e       # 10 passing against a local server in real Chrome
 ```
