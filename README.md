@@ -44,7 +44,8 @@ Mocha/Chai/Sinon unit tests, caching — and the bonus Vue 3 + Vite + PrimeVue v
 
 ## Setup and run
 
-Requirements: **Node 22 LTS or newer**, npm.
+Requirements: **Node 22 LTS or newer**, npm. **No `.env` file is needed** — every setting has
+a working default, so a fresh clone runs as-is (`.env.example` lists everything optional).
 
 ```bash
 npm install
@@ -55,7 +56,8 @@ npm start
 # open http://127.0.0.1:3000
 ```
 
-`npm start` serves the API and the built front end from one process (default port 3000).
+`npm start` serves the API and the built front end from one process (default port 3000),
+with no API key and no database to create — the SQLite file is made on first start.
 
 For development with reload:
 
@@ -67,7 +69,7 @@ npm run web:dev    # Vite on http://127.0.0.1:5173, proxies /api to :3000
 Tests:
 
 ```bash
-npm test           # Mocha + Chai + Sinon: 68 tests
+npm test           # Mocha + Chai + Sinon: 70 tests
 npm run typecheck
 npm run test:e2e   # Playwright smoke against a running server: 9 tests
 npm run docs:pdf   # regenerate web/public/AI-USAGE.pdf from AI-USAGE.md
@@ -231,8 +233,8 @@ No `x-user` required — infrastructure only: `{ "status": "ok" }`.
 
 ```
 src/
-  app.ts                Express app factory: security headers, cache headers, API routing,
-                        SPA fallback, one JSON error handler
+  app.ts                Express app factory: helmet + CSP, opt-in CORS, cache headers,
+                        API routing, SPA fallback, one JSON error handler
   server.ts             Entry point: config, SQLite store, Punk client, cache, graceful shutdown
   config.ts             Environment parsing — fails fast on a bad number
   punkapi.ts            Punk API v3 client: pagination, field projection, upstream error mapping
@@ -335,6 +337,28 @@ deploy/                 systemd unit, Caddy block, deploy script, take-down list
   search that narrows 415 beers to 198 is visible rather than implied by the list.
 - **No cookies and no analytics** anywhere in the app — see Deployment.
 
+## Security
+
+- **Helmet** sets the response headers: `Content-Security-Policy`, `X-Content-Type-Options:
+  nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
+  `Strict-Transport-Security`, `Cross-Origin-Opener-Policy` and
+  `Cross-Origin-Resource-Policy: same-origin`, plus helmet's other defaults.
+- **The CSP is written for this app rather than left at helmet's default:**
+  `default-src 'self'`, `script-src 'self'` (the bundle is one file under `/assets`, no inline
+  script and no `'unsafe-eval'`), `connect-src 'self'`, `img-src 'self' data:` (thumbnails are
+  served by this host, not hot-linked), `frame-ancestors 'none'`, `object-src 'none'`,
+  `form-action 'self'`, `base-uri 'self'`. `style-src` keeps `'unsafe-inline'` because
+  PrimeVue injects its theme as a `<style>` element at runtime. `upgrade-insecure-requests`
+  is deliberately **off**: the live host is HTTPS-only (Cloudflare answers http with a 308
+  and HSTS is sent), and the directive would break `http://127.0.0.1` during local review.
+  Proven in a real browser: the Playwright run records **zero** console errors under the CSP.
+- **CORS is off unless asked for.** The SPA calls its own origin, so no
+  `Access-Control-Allow-Origin` is sent by default — nothing else may call the API from a
+  browser. Set `CORS_ORIGINS` (comma-separated) to allow specific origins; the middleware
+  then allows only those, only `/api`, and answers their preflight for `x-user`.
+- `x-powered-by` is disabled, `x-user` is required on every `/api` request (Task 3), JSON
+  bodies are capped at 16 kb, and the SQLite file is created on first start.
+
 ## Environment variables
 
 | Variable | Default | Notes |
@@ -348,6 +372,10 @@ deploy/                 systemd unit, Caddy block, deploy script, take-down list
 | `CATALOGUE_CACHE_TTL_MS` | `600000` | 10 minutes — whole catalogue |
 | `DB_PATH` | `./data/beer-ratings.sqlite` | created on first start |
 | `WEB_DIST_PATH` | `./web/dist` | built front end; SPA fallback is only wired when `index.html` exists |
+| `CORS_ORIGINS` | _(empty)_ | comma-separated browser origins allowed to call `/api` cross-origin; empty sends no CORS headers at all |
+
+Every one of these is optional and `.env` is gitignored — nothing in the repository needs a
+secret file to run, and `.env.example` is the list to copy if you want to change a value.
 
 ## Deployment
 

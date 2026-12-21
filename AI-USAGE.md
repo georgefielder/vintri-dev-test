@@ -123,7 +123,7 @@ Condensed examples of the instructions given to the assistant:
 
 ```
 npm run typecheck      # tsc on src + tests → clean
-npm test               # 68 passing (mocha, chai, sinon)
+npm test               # 70 passing (mocha, chai, sinon)
 npm run build          # clean
 npm --prefix web run build  # vue-tsc + vite build → clean
 npm run docs:pdf       # AI-USAGE.md → web/public/AI-USAGE.pdf

@@ -1,6 +1,8 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import helmet from 'helmet';
 import { beerCacheKey, type BeerCache } from './cache.js';
 import { createCatalogueService, type CatalogueService } from './catalogue.js';
 import { errorBody, HttpError } from './errors.js';
@@ -22,12 +24,37 @@ export interface AppDependencies {
   clock?: () => Date;
   webDistPath?: string;
   logger?: Pick<Console, 'error'>;
+  /** Extra origins allowed to call /api from a browser; empty means same-origin only. */
+  corsOrigins?: string[];
 }
 
-const SECURITY_HEADERS: Record<string, string> = {
-  'X-Content-Type-Options': 'nosniff',
-  'X-Frame-Options': 'DENY',
-  'Referrer-Policy': 'no-referrer',
+/**
+ * Helmet sets the standard response headers (nosniff, frame deny, no-referrer,
+ * HSTS, COOP, CORP, ...). The CSP is written for this app: the SPA and its bundled
+ * scripts are same-origin, PrimeVue injects its theme at runtime so style-src needs
+ * 'unsafe-inline', and beer thumbnails come from this host rather than a third party.
+ * upgrade-insecure-requests is left off: the live host is HTTPS-only (Cloudflare
+ * redirects http with a 308 and HSTS is set), and it would break http://127.0.0.1.
+ */
+const HELMET_OPTIONS: Parameters<typeof helmet>[0] = {
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      baseUri: ["'self'"],
+      connectSrc: ["'self'"],
+      fontSrc: ["'self'", 'data:'],
+      formAction: ["'self'"],
+      frameAncestors: ["'none'"],
+      imgSrc: ["'self'", 'data:'],
+      objectSrc: ["'none'"],
+      scriptSrc: ["'self'"],
+      scriptSrcAttr: ["'none'"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
+      upgradeInsecureRequests: null,
+    },
+  },
+  frameguard: { action: 'deny' },
+  referrerPolicy: { policy: 'no-referrer' },
 };
 
 export function createApp(dependencies: AppDependencies): express.Express {
@@ -36,14 +63,24 @@ export function createApp(dependencies: AppDependencies): express.Express {
 
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '16kb' }));
+  app.use(helmet(HELMET_OPTIONS));
 
-  app.use((_req, res, next) => {
-    for (const [header, value] of Object.entries(SECURITY_HEADERS)) {
-      res.setHeader(header, value);
-    }
-    next();
-  });
+  // The SPA talks to its own origin, so no CORS headers are sent unless
+  // CORS_ORIGINS names the origins that should be allowed to call /api.
+  const corsOrigins = dependencies.corsOrigins ?? [];
+  if (corsOrigins.length > 0) {
+    app.use(
+      '/api',
+      cors({
+        origin: corsOrigins,
+        methods: ['GET', 'POST'],
+        allowedHeaders: ['x-user', 'content-type', 'accept'],
+        maxAge: 600,
+      }),
+    );
+  }
+
+  app.use(express.json({ limit: '16kb' }));
 
   // Hashed bundles are immutable; every other response is no-store so a deploy
   // is visible on the very next request (nodejavascript site standard, part 7).

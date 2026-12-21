@@ -9,6 +9,7 @@ export interface Config {
   catalogueCacheTtlMs: number;
   dbPath: string;
   webDistPath: string;
+  corsOrigins: string[];
 }
 
 interface IntOptions {
@@ -36,6 +37,16 @@ function readInt(
   return value;
 }
 
+/** Comma-separated list; blank entries are dropped so "a, ,b" reads as ["a", "b"]. */
+function readList(env: NodeJS.ProcessEnv, name: string): string[] {
+  const raw = env[name];
+  if (raw === undefined) return [];
+  return raw
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return {
     nodeEnv: env.NODE_ENV ?? 'development',
@@ -48,5 +59,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     catalogueCacheTtlMs: readInt(env, 'CATALOGUE_CACHE_TTL_MS', 600_000, { min: 1 }),
     dbPath: env.DB_PATH ?? './data/beer-ratings.sqlite',
     webDistPath: env.WEB_DIST_PATH ?? './web/dist',
+    corsOrigins: readList(env, 'CORS_ORIGINS'),
   };
 }

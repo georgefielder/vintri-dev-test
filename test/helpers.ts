@@ -52,7 +52,9 @@ export interface TestContext {
   clock: () => Date;
 }
 
-export function createTestContext(options: { cacheTtlMs?: number } = {}): TestContext {
+export function createTestContext(
+  options: { cacheTtlMs?: number; corsOrigins?: string[] } = {},
+): TestContext {
   const store = createSqliteStore(':memory:');
   const findBeersByName = sinon.stub();
   const findAllBeers = sinon.stub();
@@ -68,6 +70,7 @@ export function createTestContext(options: { cacheTtlMs?: number } = {}): TestCo
     clock,
     webDistPath: path.join(tmpdir(), 'vintri-dev-test-no-web-build'),
     logger: { error: sinon.stub() },
+    corsOrigins: options.corsOrigins,
   });
 
   return { app, store, findBeersByName, findAllBeers, beerExists, fetchBeerImage, cache, clock };

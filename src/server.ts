@@ -24,6 +24,7 @@ const app = createApp({
   cache,
   catalogue,
   webDistPath: config.webDistPath,
+  corsOrigins: config.corsOrigins,
 });
 
 const server = app.listen(config.port, config.host, () => {

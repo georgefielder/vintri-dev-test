@@ -64,7 +64,7 @@ describe('app wiring', () => {
     expect(response.body.error.code).to.equal('INVALID_JSON');
   });
 
-  it('sets basic security headers and never advertises Express', async () => {
+  it('sets helmet security headers, a tight CSP, and never advertises Express', async () => {
     const ctx = createTestContext();
     const response = await request(ctx.app).get('/healthz');
 
@@ -73,6 +73,57 @@ describe('app wiring', () => {
     expect(response.headers['referrer-policy']).to.equal('no-referrer');
     expect(response.headers['x-powered-by']).to.equal(undefined);
     expect(response.headers['cache-control']).to.equal('no-store');
+    expect(response.headers['cross-origin-opener-policy']).to.equal('same-origin');
+    expect(response.headers['cross-origin-resource-policy']).to.equal('same-origin');
+    expect(response.headers['strict-transport-security']).to.match(/max-age=\d+/);
+
+    const csp = String(response.headers['content-security-policy']);
+    expect(csp).to.include("default-src 'self'");
+    expect(csp).to.include("script-src 'self'");
+    expect(csp).to.include("object-src 'none'");
+    expect(csp).to.include("frame-ancestors 'none'");
+    expect(csp).to.include("connect-src 'self'");
+    expect(csp).to.not.include('upgrade-insecure-requests');
+  });
+
+  it('sends no CORS headers by default — the SPA calls its own origin', async () => {
+    const ctx = createTestContext();
+
+    const response = await request(ctx.app)
+      .get('/api/unknown')
+      .set('x-user', TEST_EMAIL)
+      .set('Origin', 'https://elsewhere.example');
+
+    expect(response.status).to.equal(404);
+    expect(response.headers['access-control-allow-origin']).to.equal(undefined);
+  });
+
+  it('allows only the origins named in corsOrigins, and answers their preflight', async () => {
+    const allowed = 'https://allowed.example';
+    const ctx = createTestContext({ corsOrigins: [allowed] });
+
+    const fromAllowed = await request(ctx.app)
+      .get('/api/unknown')
+      .set('x-user', TEST_EMAIL)
+      .set('Origin', allowed);
+    expect(fromAllowed.headers['access-control-allow-origin']).to.equal(allowed);
+    expect(fromAllowed.headers.vary).to.include('Origin');
+
+    const fromOther = await request(ctx.app)
+      .get('/api/unknown')
+      .set('x-user', TEST_EMAIL)
+      .set('Origin', 'https://elsewhere.example');
+    expect(fromOther.headers['access-control-allow-origin']).to.equal(undefined);
+
+    const preflight = await request(ctx.app)
+      .options('/api/beers?name=punk')
+      .set('Origin', allowed)
+      .set('Access-Control-Request-Method', 'GET')
+      .set('Access-Control-Request-Headers', 'x-user');
+
+    expect(preflight.status).to.equal(204);
+    expect(preflight.headers['access-control-allow-origin']).to.equal(allowed);
+    expect(preflight.headers['access-control-allow-headers']).to.include('x-user');
   });
 
   it('404s an unknown non-API route when no web build is present', async () => {
