@@ -129,3 +129,6 @@ npm --prefix web run build  # vue-tsc + vite build → clean
 npm run docs:pdf       # AI-USAGE.md → web/public/AI-USAGE.pdf
 npm run test:e2e       # 9 passing against a local server in real Chrome
 ```
+
+The measured cost of the session — time worked, tokens, and the same workload priced on other
+vendors' top models — is in [EASTER-EGG.md](EASTER-EGG.md).

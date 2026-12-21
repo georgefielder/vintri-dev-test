@@ -538,6 +538,12 @@ function maskReviewer(createdBy: string): string {
                 target="_blank"
                 rel="noopener"
                 >github.com/georgefielder/vintri-dev-test</a
+              >. And the Easter egg — what the session cost in time and tokens:
+              <a
+                href="https://github.com/georgefielder/vintri-dev-test/blob/main/EASTER-EGG.md"
+                target="_blank"
+                rel="noopener"
+                >EASTER-EGG.md</a
               >.
             </p>
           </div>

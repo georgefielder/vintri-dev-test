@@ -83,6 +83,7 @@ test('loads with the about/privacy section first, no Node.js branding and no ana
   // The required links, from the top card and the footer.
   assert.equal(await page.locator('#privacy a[href="/AI-USAGE.pdf"]').count(), 1);
   assert.equal(await page.locator('#privacy a[href*="AI-USAGE.md"]').count(), 1);
+  assert.equal(await page.locator('#privacy a[href*="EASTER-EGG.md"]').count(), 1);
   assert.ok(
     (await page
       .locator('#privacy a[href="https://github.com/georgefielder/vintri-dev-test"]')
