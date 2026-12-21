@@ -1,4 +1,9 @@
-import type { CatalogueResponse, RatingRecord, RatingsResponse } from './types';
+import type {
+  CatalogueResponse,
+  RatingRecord,
+  RatingsResponse,
+  RatingsSummaryResponse,
+} from './types';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -44,6 +49,14 @@ export async function fetchCatalogue(xUser: string): Promise<CatalogueResult> {
     catalogue: (await response.json()) as CatalogueResponse,
     cache: response.headers.get('X-Cache'),
   };
+}
+
+export async function fetchRatingsSummary(xUser: string): Promise<RatingsSummaryResponse> {
+  const response = await fetch('/api/ratings/summary', {
+    headers: { 'x-user': xUser, accept: 'application/json' },
+  });
+  if (!response.ok) throw await toApiError(response);
+  return (await response.json()) as RatingsSummaryResponse;
 }
 
 export async function submitRating(

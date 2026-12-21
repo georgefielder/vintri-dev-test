@@ -24,6 +24,7 @@ describe('GET /api/beers/catalog', () => {
       name: 'Punk IPA 2007 - 2010',
       tagline: 'Post Modern Classic. Spiky. Tropical. Hoppy.',
       abv: 6,
+      imageUrl: '/beer-images/1.webp',
     });
     expect(first.body.beers[0].categories).to.deep.equal({
       style: ['IPA'],

@@ -2,7 +2,6 @@
 import { computed, onMounted, ref, watch, type Ref } from 'vue';
 import Button from 'primevue/button';
 import Dialog from 'primevue/dialog';
-import InputNumber from 'primevue/inputnumber';
 import InputText from 'primevue/inputtext';
 import Tag from 'primevue/tag';
 import Textarea from 'primevue/textarea';
@@ -12,9 +11,11 @@ import BrandMark from './components/BrandMark.vue';
 import {
   fetchCatalogue,
   fetchRatings as getRatings,
+  fetchRatingsSummary,
   submitRating as postRating,
 } from './api';
 import type {
+  BeerRatingSummary,
   CatalogueBeer,
   CatalogueResponse,
   FacetValue,
@@ -44,10 +45,12 @@ const catalogueCache = ref<string | null>(null);
 
 const rateDialogOpen = ref(false);
 const selectedBeer = ref<CatalogueBeer | null>(null);
-const ratingValue = ref<number | null>(3);
+const ratingValue = ref<number | null>(null);
+const hoverRating = ref<number | null>(null);
 const comments = ref('');
 const submitting = ref(false);
 const ratingsSummary = ref<RatingsResponse | null>(null);
+const ratingSummaries = ref<Record<number, BeerRatingSummary>>({});
 
 const emailValid = computed(() => EMAIL_PATTERN.test(email.value.trim()));
 
@@ -65,12 +68,55 @@ async function loadCatalogue(): Promise<void> {
     const result = await fetchCatalogue(email.value.trim());
     catalogue.value = result.catalogue;
     catalogueCache.value = result.cache;
+    void loadRatingSummary();
   } catch (error) {
     catalogueError.value =
       error instanceof Error ? error.message : 'Could not load the catalogue.';
   } finally {
     catalogueLoading.value = false;
   }
+}
+
+async function loadRatingSummary(): Promise<void> {
+  if (!emailValid.value) return;
+  try {
+    const summary = await fetchRatingsSummary(email.value.trim());
+    const byBeer: Record<number, BeerRatingSummary> = {};
+    for (const beer of summary.beers) byBeer[beer.beerId] = beer;
+    ratingSummaries.value = byBeer;
+  } catch {
+    // Without the summary the cards simply show no ratings yet.
+  }
+}
+
+interface RatingView {
+  stars: string;
+  average: string;
+  countLabel: string;
+  myRating: number | null;
+}
+
+const ratingViews = computed<Record<number, RatingView>>(() => {
+  const views: Record<number, RatingView> = {};
+  for (const [beerId, summary] of Object.entries(ratingSummaries.value)) {
+    const filled = Math.min(5, Math.max(1, Math.round(summary.average)));
+    views[Number(beerId)] = {
+      stars: '★'.repeat(filled) + '☆'.repeat(5 - filled),
+      average: summary.average.toFixed(1),
+      countLabel: `${summary.count} ${summary.count === 1 ? 'rating' : 'ratings'}`,
+      myRating: summary.myRating,
+    };
+  }
+  return views;
+});
+
+function ratingView(beerId: number): RatingView | null {
+  return ratingViews.value[beerId] ?? null;
+}
+
+function hideBrokenImage(event: Event): void {
+  const image = event.currentTarget as HTMLImageElement | null;
+  if (image) image.style.visibility = 'hidden';
 }
 
 function onEmailInput(): void {
@@ -287,7 +333,8 @@ function countFor(counts: Map<string, number>, value: string): number {
 
 async function openRate(beer: CatalogueBeer): Promise<void> {
   selectedBeer.value = beer;
-  ratingValue.value = 3;
+  ratingValue.value = ratingSummaries.value[beer.id]?.myRating ?? null;
+  hoverRating.value = null;
   comments.value = '';
   ratingsSummary.value = null;
   rateDialogOpen.value = true;
@@ -298,6 +345,14 @@ async function openRate(beer: CatalogueBeer): Promise<void> {
   } catch {
     ratingsSummary.value = null;
   }
+}
+
+const displayedStars = computed(() => hoverRating.value ?? ratingValue.value ?? 0);
+
+function chooseRating(stars: number): void {
+  ratingValue.value = stars;
+  hoverRating.value = null;
+  void submitRating();
 }
 
 function newAverage(ratings: RatingRecord[]): number | null {
@@ -326,7 +381,7 @@ async function submitRating(): Promise<void> {
     toast.add({
       severity: 'error',
       summary: 'Invalid rating',
-      detail: 'Choose a whole number from 1 to 5.',
+      detail: 'Click one of the stars to choose a score from 1 to 5.',
       life: 4000,
     });
     return;
@@ -356,7 +411,9 @@ async function submitRating(): Promise<void> {
       };
     }
     comments.value = '';
+    hoverRating.value = null;
     rateDialogOpen.value = false;
+    void loadRatingSummary();
   } catch (error) {
     toast.add({
       severity: 'error',
@@ -435,7 +492,9 @@ function maskReviewer(createdBy: string): string {
               retype it. On this server: every API request logs the <code>x-user</code> email,
               method, path, query, IP address, user agent and time; a rating stores the score
               (1–5), optional comments (up to 1000 characters), the email and the time — in
-              one SQLite file on the host. No cookies, no analytics, no third-party requests.
+              one SQLite file on the host. Beer thumbnails are fetched by this server from the
+              Punk API and resized, so your browser asks this host for them and never a third
+              party. No cookies, no analytics, no third-party requests.
             </p>
           </div>
           <div>
@@ -536,8 +595,7 @@ function maskReviewer(createdBy: string): string {
                   :data-testid="'facet-style-' + facet.value"
                   @click="toggleStyle(facet.value)"
                 >
-                  {{ facet.value }}
-                  <span class="facet-count">{{ countFor(styleCounts, facet.value) }}</span>
+                  {{ facet.value }} <span class="facet-count">({{ countFor(styleCounts, facet.value) }})</span>
                 </button>
               </div>
             </fieldset>
@@ -555,8 +613,7 @@ function maskReviewer(createdBy: string): string {
                   :data-testid="'facet-strength-' + facet.value"
                   @click="toggleStrength(facet.value)"
                 >
-                  {{ facet.value }}
-                  <span class="facet-count">{{ countFor(strengthCounts, facet.value) }}</span>
+                  {{ facet.value }} <span class="facet-count">({{ countFor(strengthCounts, facet.value) }})</span>
                 </button>
               </div>
             </fieldset>
@@ -574,8 +631,7 @@ function maskReviewer(createdBy: string): string {
                   :data-testid="'facet-era-' + facet.value"
                   @click="toggleEra(facet.value)"
                 >
-                  {{ facet.value }}
-                  <span class="facet-count">{{ countFor(eraCounts, facet.value) }}</span>
+                  {{ facet.value }} <span class="facet-count">({{ countFor(eraCounts, facet.value) }})</span>
                 </button>
               </div>
             </fieldset>
@@ -591,15 +647,6 @@ function maskReviewer(createdBy: string): string {
               </template>
             </p>
             <div class="result-actions">
-              <Button
-                v-if="hasFilters"
-                label="Clear all"
-                icon="pi pi-filter-slash"
-                size="small"
-                text
-                data-testid="clear-all"
-                @click="clearAll"
-              />
               <Tag
                 v-if="catalogueCache"
                 :value="catalogueCache === 'HIT' ? 'catalogue from cache' : 'catalogue from Punk API'"
@@ -607,6 +654,61 @@ function maskReviewer(createdBy: string): string {
                 data-testid="cache-tag"
               />
             </div>
+          </div>
+
+          <div v-if="hasFilters" class="filter-summary" data-testid="filter-summary">
+            <span class="filter-summary-label">Filtering by</span>
+            <button
+              v-if="query.trim()"
+              type="button"
+              class="filter-chip"
+              data-testid="filter-chip-search"
+              :aria-label="`Remove the search for ${query.trim()}`"
+              @click="clearSearch"
+            >
+              search “{{ query.trim() }}” <span aria-hidden="true">×</span>
+            </button>
+            <button
+              v-for="style in selectedStyles"
+              :key="'filter-style-' + style"
+              type="button"
+              class="filter-chip"
+              :data-testid="'filter-chip-style-' + style"
+              :aria-label="`Remove the ${style} style filter`"
+              @click="toggleStyle(style)"
+            >
+              style: {{ style }} <span aria-hidden="true">×</span>
+            </button>
+            <button
+              v-for="strength in selectedStrengths"
+              :key="'filter-strength-' + strength"
+              type="button"
+              class="filter-chip"
+              :data-testid="'filter-chip-strength-' + strength"
+              :aria-label="`Remove the ${strength} strength filter`"
+              @click="toggleStrength(strength)"
+            >
+              strength: {{ strength }} <span aria-hidden="true">×</span>
+            </button>
+            <button
+              v-for="era in selectedEras"
+              :key="'filter-era-' + era"
+              type="button"
+              class="filter-chip"
+              :data-testid="'filter-chip-era-' + era"
+              :aria-label="`Remove the ${era} first-brewed filter`"
+              @click="toggleEra(era)"
+            >
+              first brewed: {{ era }} <span aria-hidden="true">×</span>
+            </button>
+            <Button
+              label="Clear all"
+              icon="pi pi-filter-slash"
+              size="small"
+              text
+              data-testid="clear-all"
+              @click="clearAll"
+            />
           </div>
 
           <p v-if="searchFallback" class="fallback-note" data-testid="search-fallback">
@@ -634,41 +736,66 @@ function maskReviewer(createdBy: string): string {
           <ul v-else class="beer-list">
             <li v-for="beer in pagedBeers" :key="beer.id" class="beer-item">
               <article class="beer-card">
-                <header class="beer-head">
-                  <div>
-                    <h3>{{ beer.name }}</h3>
-                    <p class="beer-meta">
-                      #{{ beer.id }} · first brewed {{ beer.first_brewed || '—'
-                      }}<template v-if="beer.abv !== null"> · {{ beer.abv }}% ABV</template>
-                    </p>
-                  </div>
-                  <Button
-                    label="Rate"
-                    icon="pi pi-star"
-                    size="small"
-                    outlined
-                    :data-testid="'rate-' + beer.id"
-                    @click="openRate(beer)"
+                <div v-if="beer.imageUrl" class="beer-media">
+                  <img
+                    class="beer-thumb"
+                    :src="beer.imageUrl"
+                    alt=""
+                    width="48"
+                    height="187"
+                    loading="lazy"
+                    decoding="async"
+                    @error="hideBrokenImage"
                   />
-                </header>
-                <p v-if="beer.tagline" class="beer-tagline">{{ beer.tagline }}</p>
-                <p class="beer-desc">{{ beer.description }}</p>
-                <div class="tag-row" aria-label="Categories">
-                  <Tag
-                    v-for="style in beer.categories.style"
-                    :key="style"
-                    :value="style"
-                    severity="warn"
-                  />
-                  <Tag :value="beer.categories.strength" severity="secondary" />
-                  <Tag :value="beer.categories.era" severity="secondary" />
                 </div>
-                <details v-if="beer.food_pairing.length" class="pairing-details">
-                  <summary>Food pairing ({{ beer.food_pairing.length }})</summary>
-                  <ul>
-                    <li v-for="pair in beer.food_pairing" :key="pair">{{ pair }}</li>
-                  </ul>
-                </details>
+                <div class="beer-body">
+                  <header class="beer-head">
+                    <div>
+                      <h3>{{ beer.name }}</h3>
+                      <p class="beer-meta">
+                        #{{ beer.id }} · first brewed {{ beer.first_brewed || '—'
+                        }}<template v-if="beer.abv !== null"> · {{ beer.abv }}% ABV</template>
+                      </p>
+                    </div>
+                    <Button
+                      label="Rate"
+                      icon="pi pi-star"
+                      size="small"
+                      outlined
+                      :data-testid="'rate-' + beer.id"
+                      @click="openRate(beer)"
+                    />
+                  </header>
+                  <p class="beer-rating" :data-testid="'beer-rating-' + beer.id">
+                    <template v-if="ratingView(beer.id)">
+                      <span class="stars" aria-hidden="true">{{ ratingView(beer.id)?.stars }}</span>
+                      <b>{{ ratingView(beer.id)?.average }}</b>
+                      <span>from {{ ratingView(beer.id)?.countLabel }}</span>
+                      <span v-if="ratingView(beer.id)?.myRating !== null" class="my-rating">
+                        · you rated {{ ratingView(beer.id)?.myRating }}/5
+                      </span>
+                    </template>
+                    <template v-else>No ratings yet</template>
+                  </p>
+                  <p v-if="beer.tagline" class="beer-tagline">{{ beer.tagline }}</p>
+                  <p class="beer-desc">{{ beer.description }}</p>
+                  <div class="tag-row" aria-label="Categories">
+                    <Tag
+                      v-for="style in beer.categories.style"
+                      :key="style"
+                      :value="style"
+                      severity="warn"
+                    />
+                    <Tag :value="beer.categories.strength" severity="secondary" />
+                    <Tag :value="beer.categories.era" severity="secondary" />
+                  </div>
+                  <details v-if="beer.food_pairing.length" class="pairing-details">
+                    <summary>Food pairing ({{ beer.food_pairing.length }})</summary>
+                    <ul>
+                      <li v-for="pair in beer.food_pairing" :key="pair">{{ pair }}</li>
+                    </ul>
+                  </details>
+                </div>
               </article>
             </li>
           </ul>
@@ -738,15 +865,39 @@ function maskReviewer(createdBy: string): string {
     >
       <div v-if="selectedBeer" class="rate-form">
         <div class="field">
-          <label for="rating">Rating (1–5)</label>
-          <InputNumber
-            input-id="rating"
-            v-model="ratingValue"
-            :min="1"
-            :max="5"
-            :step="1"
-            show-buttons
-          />
+          <span id="rating-label" class="field-label">Your rating</span>
+          <div
+            class="star-input"
+            role="radiogroup"
+            aria-labelledby="rating-label"
+            data-testid="star-input"
+          >
+            <button
+              v-for="star in 5"
+              :key="star"
+              type="button"
+              class="star-button"
+              :class="{ lit: star <= displayedStars }"
+              role="radio"
+              :aria-checked="ratingValue === star"
+              :aria-label="`${star} star${star === 1 ? '' : 's'}`"
+              :disabled="submitting"
+              :data-testid="'star-' + star"
+              @mouseenter="hoverRating = star"
+              @mouseleave="hoverRating = null"
+              @focus="hoverRating = star"
+              @blur="hoverRating = null"
+              @click="chooseRating(star)"
+            >
+              <span aria-hidden="true">★</span>
+            </button>
+            <span class="star-text" data-testid="star-text">
+              {{ displayedStars ? `${displayedStars} of 5` : 'Click a star to rate' }}
+            </span>
+          </div>
+          <small class="hint">
+            Hover to preview the stars — clicking a star saves your rating straight away.
+          </small>
         </div>
         <div class="field">
           <label for="comments">Comments</label>
@@ -783,9 +934,10 @@ function maskReviewer(createdBy: string): string {
       <template #footer>
         <Button label="Cancel" text @click="rateDialogOpen = false" />
         <Button
-          label="Submit rating"
+          label="Save rating"
           icon="pi pi-check"
           :loading="submitting"
+          :disabled="ratingValue === null"
           data-testid="submit-rating"
           @click="submitRating"
         />

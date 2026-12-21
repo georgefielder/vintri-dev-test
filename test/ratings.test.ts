@@ -168,3 +168,49 @@ describe('Task 2 — POST /api/beers/:id/ratings', () => {
     expect(response.body.ratings[0]).to.include({ rating: 4, createdBy: 'one@example.com' });
   });
 });
+
+describe('GET /api/ratings/summary', () => {
+  it('returns per-beer counts and averages plus the caller’s own latest rating', async () => {
+    const ctx = createTestContext();
+    ctx.beerExists.resolves(true);
+
+    const empty = await request(ctx.app).get('/api/ratings/summary').set('x-user', TEST_EMAIL);
+    expect(empty.status).to.equal(200);
+    expect(empty.body).to.deep.equal({ totalRatings: 0, beers: [] });
+
+    const post = (beerId: number, rating: number, xUser: string) =>
+      request(ctx.app).post(`/api/beers/${beerId}/ratings`).set('x-user', xUser).send({ rating });
+
+    await post(5, 4, TEST_EMAIL);
+    await post(5, 2, TEST_EMAIL);
+    await post(5, 5, 'someone-else@example.com');
+    await post(7, 3, 'someone-else@example.com');
+
+    const mine = await request(ctx.app).get('/api/ratings/summary').set('x-user', TEST_EMAIL);
+    expect(mine.status).to.equal(200);
+    expect(mine.body.totalRatings).to.equal(4);
+    expect(mine.body.beers).to.deep.equal([
+      { beerId: 5, count: 3, average: 3.67, myRating: 2 },
+      { beerId: 7, count: 1, average: 3, myRating: null },
+    ]);
+
+    const theirs = await request(ctx.app)
+      .get('/api/ratings/summary')
+      .set('x-user', 'someone-else@example.com');
+    expect(theirs.body.beers[1]).to.deep.equal({
+      beerId: 7,
+      count: 1,
+      average: 3,
+      myRating: 3,
+    });
+  });
+
+  it('requires x-user like every API route', async () => {
+    const ctx = createTestContext();
+
+    const response = await request(ctx.app).get('/api/ratings/summary');
+
+    expect(response.status).to.equal(400);
+    expect(response.body.error.code).to.equal('INVALID_X_USER');
+  });
+});

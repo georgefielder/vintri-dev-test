@@ -20,6 +20,10 @@ Used for:
   (multi-word search, browse path, privacy copy, accessibility, mobile layout) drove the
   second pass: the about/privacy card at the top, whole-catalogue browse, category facets,
   instant search with an any-word fallback, and the AI-usage PDF.
+- **Third pass, from the author's own use of the page** — a five-star control that
+  highlights 1–N on hover and saves on click, the average rating on every card, a bottle
+  thumbnail per beer, counts in parentheses on the facet chips, and a row of removable
+  chips saying what is actually being filtered.
 - **Docs and deployment config** — README, deploy unit / Caddy block, CI workflow.
 
 Not delegated: the technical facts about the third-party APIs. The Punk API v3 behaviour
@@ -41,8 +45,12 @@ Everything generated was run. The failures the checks caught and what was done a
 | `npm --prefix web run build` | `vue-tsc` 3.4.4 cannot read TypeScript 7's `./lib/tsc` export | pinned the web package to `typescript ~5.9.3`; backend stays on 7.1.2 |
 | live probe of Punk API | v3 `/beers` requires `page`, returns a plain array with no total count, `per_page` max 80 | client walks pages until a short page (measured: `beer_name=a` → 333 beers over five pages); a single stuck page cannot loop forever (`maxPages`) |
 | UX review of the first build | "Punk IPA Stout" returned zero (the API does one substring test); there was no browse path; the privacy copy said the email was kept "in this browser only" while the server logs it; other reviewers' emails were displayed | front end rebuilt on `GET /api/beers/catalog`: instant multi-word search with an any-word fallback that says so, 415-beer browse, style / strength / era category chips with live counts, about/privacy card at the top, reviewer emails masked, star ratings labelled for screen readers |
-| live catalogue check | style words, strength bands and eras must cover all 415 beers | 28 style labels derived (17 beers fall back to `Other`, 51 carry more than one style); ABV bands and eras parsed from both `MM/YYYY` and `YYYY`; unit tests pin every boundary |
+| live catalogue check | style words, strength bands and eras must cover all 415 beers | 27 style labels derived (17 beers fall back to `Other`, 51 carry more than one style); ABV bands and eras parsed from both `MM/YYYY` and `YYYY`; unit tests pin every boundary |
 | PDF check | `/AI-USAGE.pdf` must not drift from `AI-USAGE.md` | `scripts/build-ai-usage-pdf.mjs` renders the markdown with `marked` and prints it through Chromium — regenerate with `npm run docs:pdf` |
+| live probe of Punk API images | `image` is a bare filename (`001.png`) served at `/api/v3/images/{filename}`, and each one is a ~300 KB, 271 × 1058 px PNG — 24 per page would be 7 MB | server-side proxy plus a `sharp` resize to a 96 px WebP (~12 KB), cached in memory and by the browser; the browser never calls a third party, which keeps the privacy card's wording true |
+| browser check of the new cards | the rating line rendered as "4.0from 1 rating" — Vue strips the whitespace between inline elements | `.beer-rating` is a flex row with a gap; the e2e test now asserts the spaces |
+| `npm test` timing | the suite passed in 287 ms and then sat for a minute: `memory-cache`'s TTL timer is not `unref`d, so the catalogue's 60 s TTL kept Node alive | Mocha runs with `--exit` |
+| first attempt at the rating stars | PrimeVue's `Rating` toggles the score to null when the same star is clicked again and pre-selects a value | own radiogroup of five buttons: hover previews, click sets the score and saves, nothing is pre-selected until a star is chosen |
 
 Rejected or deliberately not done:
 
@@ -63,6 +71,15 @@ Rejected or deliberately not done:
 - **Sorting only by name when every word matches nothing** — "Punk IPA Stout" falls back to
   any-word results ranked by words matched, with a notice and clickable terms, rather than
   an empty screen.
+- **Hot-linking Punk API's images** — simpler, but it would make the browser call a third
+  party (contradicting the privacy text) and ship 300 KB per thumbnail. The server proxies
+  and resizes instead; `sharp` is the one dependency added for it.
+- **Folding the rating average into `GET /api/beers/catalog`** — the catalogue is cached for
+  ten minutes, so a rating written a moment ago would not show until the cache expired.
+  A separate `GET /api/ratings/summary` is cheap and always current.
+- **Premature star ratings in the database** — ratings are append-only, so an accidental
+  click cannot be undone; the dialog therefore neither pre-selects a score nor submits on
+  hover, and the card shows "you rated N/5" so a second click is a deliberate act.
 
 ## Representative prompts
 
@@ -87,13 +104,18 @@ Condensed examples of the instructions given to the assistant:
 > with repo + AI-USAGE PDF/MD links and a take-down instruction; add a categories section
 > (select one or many, instant updates) and make "Punk IPA Stout" search behave sensibly.
 
+> Replace the rating dropdown with stars — hover lights 1..3, a click saves that rating —
+> and show the average of all ratings on each card. Add a thumbnail per beer if the API has
+> one, put the facet counts in parentheses, and show what is actually being filtered next
+> to Clear all (typing "hop" narrowed the list but nothing said so).
+
 ## Verification run in this session
 
 ```
 npm run typecheck      # tsc on src + tests → clean
-npm test               # 54 passing (mocha, chai, sinon)
+npm test               # 68 passing (mocha, chai, sinon)
 npm run build          # clean
 npm --prefix web run build  # vue-tsc + vite build → clean
 npm run docs:pdf       # AI-USAGE.md → web/public/AI-USAGE.pdf
-npm run test:e2e       # 6 passing against a local server in real Chrome
+npm run test:e2e       # 7 passing against a local server in real Chrome
 ```

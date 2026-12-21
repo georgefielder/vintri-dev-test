@@ -1,10 +1,16 @@
 import { HttpError } from './errors.js';
 import type { BeerSummary, CatalogueSourceBeer } from './types.js';
 
+export interface BeerImage {
+  contentType: string;
+  body: Uint8Array;
+}
+
 export interface PunkApiClient {
   findBeersByName(name: string): Promise<BeerSummary[]>;
   findAllBeers(): Promise<CatalogueSourceBeer[]>;
   beerExists(id: number): Promise<boolean>;
+  fetchBeerImage(filename: string): Promise<BeerImage>;
 }
 
 export interface PunkApiClientOptions {
@@ -23,6 +29,7 @@ interface PunkBeer {
   food_pairing?: unknown;
   tagline?: unknown;
   abv?: unknown;
+  image?: unknown;
 }
 
 function toBeerSummary(raw: PunkBeer): BeerSummary {
@@ -42,8 +49,11 @@ function toCatalogueSourceBeer(raw: PunkBeer): CatalogueSourceBeer {
     ...toBeerSummary(raw),
     tagline: String(raw.tagline ?? ''),
     abv: typeof raw.abv === 'number' && Number.isFinite(raw.abv) ? raw.abv : null,
+    image: typeof raw.image === 'string' && raw.image.length > 0 ? raw.image : null,
   };
 }
+
+const IMAGE_FILENAME = /^[A-Za-z0-9._-]+$/;
 
 async function readJson(response: Response): Promise<unknown> {
   try {
@@ -139,6 +149,38 @@ export function createPunkApiClient(options: PunkApiClientOptions = {}): PunkApi
         );
       }
       return true;
+    },
+
+    async fetchBeerImage(filename) {
+      if (!IMAGE_FILENAME.test(filename)) {
+        throw new HttpError(502, 'UPSTREAM_ERROR', 'Punk API returned an unusable image filename.');
+      }
+
+      const url = new URL(`${baseUrl}/images/${filename}`);
+      let response: Response;
+      try {
+        response = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) });
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new HttpError(
+          502,
+          'UPSTREAM_UNAVAILABLE',
+          `Could not reach the Punk API image host: ${detail}`,
+        );
+      }
+
+      if (!response.ok) {
+        throw new HttpError(
+          502,
+          'UPSTREAM_ERROR',
+          `Punk API returned HTTP ${response.status} for the beer image.`,
+        );
+      }
+
+      return {
+        contentType: response.headers.get('content-type') ?? 'image/png',
+        body: new Uint8Array(await response.arrayBuffer()),
+      };
     },
   };
 }

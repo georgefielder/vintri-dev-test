@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { RatingRecord, RequestLogRecord } from './types.js';
+import type { RatingRecord, RatingTotal, RequestLogRecord } from './types.js';
 
 export interface NewRatingInput {
   beerId: number;
@@ -21,9 +21,18 @@ export interface RequestLogInput {
   loggedAt: string;
 }
 
+export interface UserRating {
+  beerId: number;
+  rating: number;
+}
+
 export interface AppStore {
   addRating(input: NewRatingInput): RatingRecord;
   listRatings(beerId: number): RatingRecord[];
+  /** Per-beer count and average across every rating, ordered by beer id. */
+  ratingTotals(): RatingTotal[];
+  /** Each beer the given reviewer has rated, with their most recent score. */
+  userRatings(createdBy: string): UserRating[];
   logRequest(input: RequestLogInput): RequestLogRecord;
   listRequestLogs(): RequestLogRecord[];
   close(): void;
@@ -121,6 +130,12 @@ export function createSqliteStore(dbPath: string): AppStore {
   const selectRatingsByBeer = db.prepare(
     'SELECT * FROM ratings WHERE beer_id = ? ORDER BY id ASC',
   );
+  const selectRatingTotals = db.prepare(
+    'SELECT beer_id, COUNT(*) AS count, AVG(rating) AS average FROM ratings GROUP BY beer_id ORDER BY beer_id ASC',
+  );
+  const selectUserRatings = db.prepare(
+    'SELECT beer_id, rating FROM ratings WHERE created_by = ? ORDER BY id DESC',
+  );
   const insertRequestLog = db.prepare(
     'INSERT INTO request_log (x_user, method, path, query, ip, user_agent, logged_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
   );
@@ -143,6 +158,30 @@ export function createSqliteStore(dbPath: string): AppStore {
 
     listRatings(beerId) {
       return selectRatingsByBeer.all(beerId).map(mapRating);
+    },
+
+    ratingTotals() {
+      return selectRatingTotals.all().map((row) => {
+        const r = row as { beer_id: number; count: number; average: number };
+        return {
+          beerId: Number(r.beer_id),
+          count: Number(r.count),
+          average: Math.round(Number(r.average) * 100) / 100,
+        };
+      });
+    },
+
+    userRatings(createdBy) {
+      const seen = new Set<number>();
+      const ratings: UserRating[] = [];
+      for (const row of selectUserRatings.all(createdBy)) {
+        const r = row as { beer_id: number; rating: number };
+        const beerId = Number(r.beer_id);
+        if (seen.has(beerId)) continue;
+        seen.add(beerId);
+        ratings.push({ beerId, rating: Number(r.rating) });
+      }
+      return ratings;
     },
 
     logRequest(input) {

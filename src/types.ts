@@ -10,6 +10,8 @@ export interface BeerSummary {
 export interface CatalogueSourceBeer extends BeerSummary {
   tagline: string;
   abv: number | null;
+  /** Punk API image filename, e.g. `001.png` (served by the API at /images/{filename}). */
+  image: string | null;
 }
 
 export interface BeerCategories {
@@ -21,6 +23,8 @@ export interface BeerCategories {
 export interface CatalogueBeer extends BeerSummary {
   tagline: string;
   abv: number | null;
+  /** Same-origin thumbnail path, or null when Punk API has no image filename. */
+  imageUrl: string | null;
   categories: BeerCategories;
 }
 
@@ -48,6 +52,21 @@ export interface RatingRecord {
   comments: string | null;
   createdBy: string;
   createdAt: string;
+}
+
+export interface RatingTotal {
+  beerId: number;
+  count: number;
+  average: number;
+}
+
+export interface BeerRatingSummary extends RatingTotal {
+  myRating: number | null;
+}
+
+export interface RatingsSummaryResponse {
+  totalRatings: number;
+  beers: BeerRatingSummary[];
 }
 
 export interface RequestLogRecord {

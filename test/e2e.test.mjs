@@ -121,7 +121,7 @@ test('loads with the about/privacy section first, no Node.js branding and no ana
   assert.deepEqual(externalRequests, []);
 });
 
-test('loads all 415 beers once a valid x-user email is entered', async (t) => {
+test('loads all 415 beers, with a thumbnail, tags and parenthesised facet counts', async (t) => {
   if (!browser) return t.skip(skipReason);
 
   await page.fill('#email', 'reviewer@example.com');
@@ -132,6 +132,19 @@ test('loads all 415 beers once a valid x-user email is entered', async (t) => {
 
   const tagCount = await page.locator('.beer-item .tag-row .p-tag').count();
   assert.ok(tagCount >= 24, `expected category tags on every card, got ${tagCount}`);
+
+  const thumbCount = await page.locator('.beer-item .beer-thumb').count();
+  assert.ok(thumbCount >= 24, `expected a thumbnail on every card, got ${thumbCount}`);
+  const thumbSrc = await page.locator('.beer-item .beer-thumb').first().getAttribute('src');
+  assert.match(thumbSrc ?? '', /^\/beer-images\/\d+\.webp$/);
+  const thumb = await page.request.get(new URL(thumbSrc, TARGET).toString());
+  assert.equal(thumb.status(), 200);
+  assert.match(thumb.headers()['content-type'] ?? '', /image\/webp/);
+
+  const chipLabel = (await page.locator('[data-testid="facet-style-IPA"]').innerText())
+    .replace(/\s+/g, ' ')
+    .trim();
+  assert.match(chipLabel, /^IPA \(\d+\)$/);
 });
 
 test('searches instantly and falls back usefully for "Punk IPA Stout"', async (t) => {
@@ -147,6 +160,10 @@ test('searches instantly and falls back usefully for "Punk IPA Stout"', async (t
     { timeout: 15_000 },
   );
   assert.match(await resultText(), /Showing 1–\d+ of \d+ beers of 415/);
+  assert.match(
+    (await page.locator('[data-testid="filter-summary"]').innerText()).replace(/\s+/g, ' '),
+    /search “stout”/,
+  );
 
   await page.fill('[data-testid="search-input"]', 'Punk IPA Stout');
   await page.waitForSelector('[data-testid="search-fallback"]', { timeout: 15_000 });
@@ -187,6 +204,10 @@ test('category chips filter instantly and can be cleared', async (t) => {
   assert.equal(await stoutChip.getAttribute('aria-pressed'), 'true');
   assert.match(await resultText(), /of \d+ beers? of 415/);
   assert.ok((await page.locator('.beer-item').count()) > 0);
+  assert.match(
+    (await page.locator('[data-testid="filter-summary"]').innerText()).replace(/\s+/g, ' '),
+    /style: Stout/,
+  );
 
   await page.locator('[data-testid="clear-all"]').click();
   await page.waitForFunction(
@@ -199,30 +220,77 @@ test('category chips filter instantly and can be cleared', async (t) => {
   );
 });
 
-test('opens the rating dialog for a beer', async (t) => {
+test('lists the active filters and can remove one of them', async (t) => {
+  if (!browser) return t.skip(skipReason);
+
+  await page.fill('[data-testid="search-input"]', 'stout');
+  await page.waitForSelector('[data-testid="filter-summary"]', { timeout: 15_000 });
+  const summary = (await page.locator('[data-testid="filter-summary"]').innerText()).replace(
+    /\s+/g,
+    ' ',
+  );
+  assert.match(summary, /filtering by/i);
+  assert.match(summary, /search “stout”/);
+
+  await page.locator('[data-testid="filter-chip-search"]').click();
+  await page.waitForFunction(
+    () =>
+      (document.querySelector('[data-testid="result-count"]')?.textContent ?? '')
+        .replace(/\s+/g, ' ')
+        .includes('Showing 1–24 of 415 beers'),
+    null,
+    { timeout: 15_000 },
+  );
+  assert.equal(await page.locator('[data-testid="filter-summary"]').count(), 0);
+});
+
+test('opens the rating dialog with five stars that preview on hover', async (t) => {
   if (!browser) return t.skip(skipReason);
 
   await page.locator('[data-testid^="rate-"]').first().click();
   await page.waitForSelector('.p-dialog', { timeout: 10_000 });
-  assert.ok(await page.locator('#rating').count(), 'rating input exists');
+  assert.equal(await page.locator('.star-button').count(), 5, 'five stars, not a number input');
+  assert.equal(await page.locator('#rating').count(), 0, 'no dropdown or number input');
   assert.ok(await page.locator('#comments').count(), 'comments input exists');
+
+  const before = await page.locator('.star-button.lit').count();
+  await page.locator('[data-testid="star-3"]').hover();
+  assert.equal(await page.locator('.star-button.lit').count(), 3, 'hovering star 3 lights 1-3');
+  assert.equal((await page.locator('[data-testid="star-text"]').innerText()).trim(), '3 of 5');
+  await page.mouse.move(5, 5);
+  assert.equal(await page.locator('.star-button.lit').count(), before);
+
   await page.locator('.p-dialog button:has-text("Cancel")').click();
   await page.waitForSelector('.p-dialog', { state: 'hidden', timeout: 10_000 });
 });
 
-test('submits a rating and shows the success toast', async (t) => {
+test('saves a rating from a star click and shows the average on the card', async (t) => {
   if (!browser) return t.skip(skipReason);
   if (!ALLOW_WRITE) return t.skip('read-only run: set E2E_WRITE=1 to write a rating');
 
   await page.locator('[data-testid^="rate-"]').first().click();
   await page.waitForSelector('.p-dialog', { timeout: 10_000 });
-  await page.fill('#rating', '5');
   await page.fill('#comments', 'Playwright e2e rating');
-  await page.click('[data-testid="submit-rating"]');
+  await page.locator('[data-testid="star-5"]').click();
 
   await page.waitForSelector('.p-toast-message', { timeout: 15_000 });
   assert.match(await page.locator('.p-toast-message').innerText(), /Rating saved/i);
   await page.waitForSelector('.p-dialog', { state: 'hidden', timeout: 10_000 });
+
+  await page.waitForFunction(
+    () =>
+      /you rated 5\/5/.test(
+        document.querySelector('[data-testid^="beer-rating-"]')?.textContent ?? '',
+      ),
+    null,
+    { timeout: 10_000 },
+  );
+  const ratingLine = (await page.locator('[data-testid^="beer-rating-"]').first().innerText())
+    .replace(/\s+/g, ' ')
+    .trim();
+  assert.match(ratingLine, /from \d+ ratings?/);
+  assert.match(ratingLine, /you rated 5\/5/);
+
   assert.deepEqual(pageErrors, []);
   assert.deepEqual(consoleErrors, []);
 });

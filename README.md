@@ -19,21 +19,28 @@ Mocha/Chai/Sinon unit tests, caching — and the bonus Vue 3 + Vite + PrimeVue v
   Results are cached in memory (`memory-cache`, 5-minute TTL) and the response says whether
   it was a hit (`X-Cache: HIT|MISS`).
 - **`GET /api/beers/catalog`** — the whole 415-beer catalogue with categories derived from
-  the data (style from name/tagline/description, strength from ABV, first-brewed era), plus
-  facet counts. Cached for 10 minutes; this is what the browse/filter UI reads.
+  the data (style from name/tagline/description, strength from ABV, first-brewed era), a
+  thumbnail path, and facet counts. Cached for 10 minutes; this is what the browse/filter
+  UI reads.
 - **`POST /api/beers/:id/ratings`** — validates that the beer exists in the Punk API
   catalogue and that `rating` is an integer 1–5, then persists `{ rating, comments }` in
   `node:sqlite`.
 - **`GET /api/beers/:id/ratings`** — the saved ratings for a beer, with count and average.
+- **`GET /api/ratings/summary`** — every beer's rating count and average, plus the caller's
+  own latest score, so each catalogue card can show what the ratings say.
+- **`GET /beer-images/:id.webp`** — the Punk API bottle image, proxied and resized (96 px
+  wide WebP, ~12 KB instead of ~300 KB) and cached. Not an API route: an `<img>` cannot
+  send `x-user`, and the browser still makes no third-party request.
 - **One Express middleware module** (`src/middleware/xUser.ts`) intercepts every request
   under `/api`: it requires an `x-user` header holding a valid email address
   (`local@domain.tld`) and persists the x-user plus request details (method, path, query,
   IP, user agent, time) to the same store.
-- **Vue 3 + Vite + PrimeVue v4** front end — browse all 415 beers, search instantly
-  (multi-word queries fall back to any-word matches), filter by one or many categories
-  (style / strength / first brewed), submit a rating and read existing ratings. The
-  about/privacy card is the first thing on the page, with links to the repo and to
-  `AI-USAGE.pdf` / `AI-USAGE.md`.
+- **Vue 3 + Vite + PrimeVue v4** front end — browse all 415 beers (each with its bottle
+  thumbnail and its average rating), search instantly (multi-word queries fall back to
+  any-word matches), filter by one or many categories (style / strength / first brewed),
+  see exactly what is being filtered, rate a beer by clicking a star (hover previews 1–5)
+  and read existing ratings. The about/privacy card is the first thing on the page, with
+  links to the repo and to `AI-USAGE.pdf` / `AI-USAGE.md`.
 
 ## Setup and run
 
@@ -60,9 +67,9 @@ npm run web:dev    # Vite on http://127.0.0.1:5173, proxies /api to :3000
 Tests:
 
 ```bash
-npm test           # Mocha + Chai + Sinon: 54 tests
+npm test           # Mocha + Chai + Sinon: 68 tests
 npm run typecheck
-npm run test:e2e   # Playwright smoke against a running server: 6 tests
+npm run test:e2e   # Playwright smoke against a running server: 7 tests
 npm run docs:pdf   # regenerate web/public/AI-USAGE.pdf from AI-USAGE.md
 ```
 
@@ -116,8 +123,8 @@ Errors: `400 INVALID_NAME` · `400 INVALID_X_USER` · `502 UPSTREAM_ERROR` ·
 ### `GET /api/beers/catalog`
 
 The whole catalogue, cached for 10 minutes (`CATALOGUE_CACHE_TTL_MS`), for browse and
-category filtering. Every beer carries the five Task 1 fields plus `tagline`, `abv` and
-derived `categories`:
+category filtering. Every beer carries the five Task 1 fields plus `tagline`, `abv`,
+`imageUrl` and derived `categories`:
 
 ```json
 {
@@ -131,11 +138,12 @@ derived `categories`:
       "food_pairing": ["…"],
       "tagline": "Post Modern Classic. Spiky. Tropical. Hoppy.",
       "abv": 6,
+      "imageUrl": "/beer-images/1.webp",
       "categories": { "style": ["IPA"], "strength": "Strong (6–8%)", "era": "2005–2009" }
     }
   ],
   "facets": {
-    "style": [{ "value": "IPA", "count": 134 }],
+    "style": [{ "value": "IPA", "count": 135 }],
     "strength": [{ "value": "Standard (4–6%)", "count": 119 }],
     "era": [{ "value": "2015–2019", "count": 242 }]
   }
@@ -186,6 +194,27 @@ Errors: `400 INVALID_BEER_ID` · `400 INVALID_RATING` · `400 INVALID_COMMENTS` 
 { "beerId": 5, "count": 2, "average": 4.5, "ratings": [ … ] }
 ```
 
+### `GET /api/ratings/summary`
+
+Per-beer counts and averages across every saved rating, plus `myRating` — the caller's
+most recent score for that beer, `null` when they have not rated it. Not cached, so a
+rating written a second ago is visible on the next request.
+
+```json
+{
+  "totalRatings": 3,
+  "beers": [{ "beerId": 5, "count": 2, "average": 4.5, "myRating": 4 }]
+}
+```
+
+### `GET /beer-images/:id.webp`
+
+The beer's Punk API bottle image, resized by this server with `sharp` to a 96 px-wide WebP
+(~12 KB) and kept in an in-memory cache; `Cache-Control: public, max-age=604800, immutable`.
+No `x-user` header, and no request-log row: an `<img>` cannot send one. `404` for an
+unknown beer or a filename that is not `<digits>.webp`; `502` if Punk API will not serve
+the image.
+
 ### Error shape
 
 Every error uses one shape:
@@ -209,15 +238,18 @@ src/
   punkapi.ts            Punk API v3 client: pagination, field projection, upstream error mapping
   cache.ts              BeerCache over memory-cache + normalised cache key
   categories.ts         Style / strength / era derivation and facet building
+  imagePaths.ts         /beer-images/:id.webp path building and parsing
   catalogue.ts          Whole-catalogue service with its own cache + in-flight coalescing
   store.ts              node:sqlite store: ratings and request_log tables
   middleware/xUser.ts   Task 3 middleware module
   routes/beers.ts       Task 1 + Task 5 endpoint, and GET /api/beers/catalog
-  routes/ratings.ts     Task 2 endpoint
+  routes/ratings.ts     Task 2 endpoint and GET /api/ratings/summary
+  routes/images.ts      Beer thumbnails: proxy Punk API's image, resize, cache
 test/
   xUser.test.ts         Task 4 — the middleware module (mocha, chai, sinon)
   beers.test.ts         Task 1 + 5 endpoint, catalogue route, caching, coalescing, errors
-  ratings.test.ts       Task 2 validation and persistence
+  ratings.test.ts       Task 2 validation, persistence, GET /api/ratings/summary
+  images.test.ts        Thumbnail resize, in-memory cache, 404 and upstream failure
   punkapi.test.ts       v3 client: pagination, mapping, error paths
   categories.test.ts    style / strength / era derivation and facet counts
   catalogue.test.ts     catalogue cache, coalescing and failure retry
@@ -240,6 +272,7 @@ deploy/                 systemd unit, Caddy block, deploy script, take-down list
 | 5 — caching | `src/cache.ts`, `src/routes/beers.ts` | `test/beers.test.ts` |
 | Bonus — Vue 3 + Vite + PrimeVue v4 | `web/` | `test/e2e.test.mjs` |
 | Extension — catalogue + categories | `src/categories.ts`, `src/catalogue.ts`, `GET /api/beers/catalog` | `test/categories.test.ts`, `test/catalogue.test.ts`, `test/beers.test.ts` |
+| Extension — rating summary + thumbnails | `src/routes/ratings.ts` (`/summary`), `src/routes/images.ts`, `src/punkapi.ts` | `test/ratings.test.ts`, `test/images.test.ts`, `test/punkapi.test.ts` |
 
 ### Decisions and trade-offs
 
@@ -275,6 +308,19 @@ deploy/                 systemd unit, Caddy block, deploy script, take-down list
   `Other` otherwise), bands ABV into five strength groups, and parses first-brewed years
   (both `MM/YYYY` and `YYYY`) into eras. Counts shown on the chips are live: they answer
   "how many beers would this selection leave me with".
+- **Ratings are append-only and the UI says so.** A repeat submission records another
+  rating (Task 2's endpoint takes no uniqueness rule); the summary's `myRating` is the
+  caller's *latest* score, which is what the card shows as "you rated 4/5".
+- **Thumbnails are proxied rather than hot-linked.** Punk API's bottle images are ~300 KB
+  PNGs (271 × 1058 px); 24 of them per page is 7 MB. `sharp` resizes each to a 96 px WebP
+  (~12 KB) once, the result is cached in memory and by the browser, and the browser only
+  ever talks to this host. `sharp` is the one native dependency added for it.
+- **The rating summary is a separate, uncached endpoint.** The catalogue is cached for ten
+  minutes; ratings change minute by minute, so folding them into the catalogue would have
+  meant either a stale average or invalidating a 240 KB response on every star click.
+- **The filter summary is built from state, not from text.** Every active search term and
+  category is shown as a removable chip under the result count, next to Clear all, so a
+  search that narrows 415 beers to 198 is visible rather than implied by the list.
 - **No cookies and no analytics** anywhere in the app — see Deployment.
 
 ## Environment variables

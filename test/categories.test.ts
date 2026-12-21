@@ -23,6 +23,7 @@ function fakeCatalogueBeer(
     food_pairing: [],
     tagline: '',
     abv: null,
+    imageUrl: null,
     categories: { style, strength, era },
   };
 }
@@ -73,6 +74,7 @@ describe('category derivation', () => {
       food_pairing: ['Tacos'],
       tagline: 'Spiky. Tropical. Hoppy.',
       abv: 6,
+      image: '001.png',
     });
 
     expect(beer).to.deep.equal({
@@ -83,8 +85,24 @@ describe('category derivation', () => {
       food_pairing: ['Tacos'],
       tagline: 'Spiky. Tropical. Hoppy.',
       abv: 6,
+      imageUrl: '/beer-images/1.webp',
       categories: { style: ['IPA'], strength: 'Strong (6–8%)', era: '2005–2009' },
     });
+  });
+
+  it('leaves imageUrl null when Punk API has no image filename', () => {
+    const beer = categoriseBeer({
+      id: 7,
+      name: 'Mystery Brew',
+      description: '',
+      first_brewed: '',
+      food_pairing: [],
+      tagline: '',
+      abv: null,
+      image: null,
+    });
+
+    expect(beer.imageUrl).to.equal(null);
   });
 
   it('builds ordered facets with counts', () => {

@@ -1,3 +1,4 @@
+import { beerImageUrl } from './imagePaths.js';
 import type {
   BeerCategories,
   CatalogueBeer,
@@ -119,6 +120,7 @@ export function categoriseBeer(source: CatalogueSourceBeer): CatalogueBeer {
     food_pairing: source.food_pairing,
     tagline: source.tagline,
     abv: source.abv,
+    imageUrl: source.image === null ? null : beerImageUrl(source.id),
     categories,
   };
 }

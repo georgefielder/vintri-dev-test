@@ -167,4 +167,71 @@ describe('Punk API v3 client', () => {
       await expectHttpError(client.beerExists(1), 502, 'UPSTREAM_ERROR');
     });
   });
+
+  describe('findAllBeers', () => {
+    it('keeps the catalogue fields the UI needs: tagline, abv and image filename', async () => {
+      const fetchImpl = sinon
+        .stub()
+        .resolves(jsonResponse([{ ...rawBeer(1), tagline: 'Hoppy.', abv: 6.5, image: '001.png' }]));
+      const client = createPunkApiClient({
+        baseUrl: 'https://punkapi.dev/api/v3',
+        perPage: 10,
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      });
+
+      const beers = await client.findAllBeers();
+
+      expect(beers).to.have.length(1);
+      expect(beers[0]).to.include({ id: 1, tagline: 'Hoppy.', abv: 6.5, image: '001.png' });
+    });
+
+    it('maps a missing image to null', async () => {
+      const fetchImpl = sinon
+        .stub()
+        .resolves(jsonResponse([{ ...rawBeer(1), image: undefined }]));
+      const client = createPunkApiClient({
+        baseUrl: 'https://punkapi.dev/api/v3',
+        perPage: 10,
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      });
+
+      const beers = await client.findAllBeers();
+
+      expect(beers[0]!.image).to.equal(null);
+    });
+  });
+
+  describe('fetchBeerImage', () => {
+    it('fetches the image by filename and keeps its content type', async () => {
+      const bytes = new Uint8Array([137, 80, 78, 71]);
+      const fetchImpl = sinon.stub().resolves(
+        new Response(bytes, { status: 200, headers: { 'content-type': 'image/png' } }),
+      );
+      const client = createPunkApiClient({
+        baseUrl: 'https://punkapi.dev/api/v3',
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      });
+
+      const image = await client.fetchBeerImage('001.png');
+
+      expect(image.contentType).to.equal('image/png');
+      expect(Array.from(image.body)).to.deep.equal([137, 80, 78, 71]);
+      const url = new URL(String(fetchImpl.firstCall.args[0]));
+      expect(`${url.origin}${url.pathname}`).to.equal('https://punkapi.dev/api/v3/images/001.png');
+    });
+
+    it('never builds a path-traversal URL', async () => {
+      const fetchImpl = sinon.stub();
+      const client = createPunkApiClient({ fetchImpl: fetchImpl as unknown as typeof fetch });
+
+      await expectHttpError(client.fetchBeerImage('../../beers/1'), 502, 'UPSTREAM_ERROR');
+      expect(fetchImpl.called).to.equal(false);
+    });
+
+    it('throws HttpError 502 when the image host fails', async () => {
+      const fetchImpl = sinon.stub().resolves(jsonResponse({ detail: 'boom' }, 500));
+      const client = createPunkApiClient({ fetchImpl: fetchImpl as unknown as typeof fetch });
+      await expectHttpError(client.fetchBeerImage('001.png'), 502, 'UPSTREAM_ERROR');
+    });
+  });
 });

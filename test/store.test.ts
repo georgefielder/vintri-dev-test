@@ -62,4 +62,31 @@ describe('embedded store (node:sqlite)', () => {
     ).to.throw();
     store.close();
   });
+
+  it('aggregates ratings per beer and keeps each reviewer\'s latest score', () => {
+    const store = createSqliteStore(':memory:');
+    const rate = (beerId: number, rating: number, createdBy: string) =>
+      store.addRating({
+        beerId,
+        rating,
+        comments: null,
+        createdBy,
+        createdAt: '2026-12-21T18:00:00.000Z',
+      });
+
+    rate(5, 4, 'reviewer@example.com');
+    rate(5, 2, 'reviewer@example.com');
+    rate(5, 5, 'someone-else@example.com');
+    rate(7, 3, 'someone-else@example.com');
+
+    expect(store.ratingTotals()).to.deep.equal([
+      { beerId: 5, count: 3, average: 3.67 },
+      { beerId: 7, count: 1, average: 3 },
+    ]);
+    expect(store.userRatings('reviewer@example.com')).to.deep.equal([
+      { beerId: 5, rating: 2 },
+    ]);
+    expect(store.userRatings('nobody@example.com')).to.deep.equal([]);
+    store.close();
+  });
 });

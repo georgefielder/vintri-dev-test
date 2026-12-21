@@ -7,11 +7,15 @@ import { errorBody, HttpError } from './errors.js';
 import { createXUserMiddleware } from './middleware/xUser.js';
 import type { PunkApiClient } from './punkapi.js';
 import { createBeersRouter } from './routes/beers.js';
-import { createRatingsRouter } from './routes/ratings.js';
+import { createImagesRouter } from './routes/images.js';
+import { createRatingsRouter, createRatingsSummaryRouter } from './routes/ratings.js';
 import type { AppStore } from './store.js';
 
 export interface AppDependencies {
-  store: Pick<AppStore, 'addRating' | 'listRatings' | 'logRequest'>;
+  store: Pick<
+    AppStore,
+    'addRating' | 'listRatings' | 'ratingTotals' | 'userRatings' | 'logRequest'
+  >;
   punkApi: PunkApiClient;
   cache: BeerCache;
   catalogue?: CatalogueService;
@@ -73,6 +77,13 @@ export function createApp(dependencies: AppDependencies): express.Express {
     app.use(express.static(webDistPath, { index: false, cacheControl: false }));
   }
 
+  const catalogue =
+    dependencies.catalogue ?? createCatalogueService({ punkApi: dependencies.punkApi });
+
+  // Beer thumbnails: proxied and resized by this server, not an API route (an
+  // <img> cannot send x-user), so it sits before the /api middleware.
+  app.use('/beer-images', createImagesRouter({ catalogue, logger }));
+
   // Every request under /api passes the x-user middleware (Task 3).
   app.use(
     '/api',
@@ -89,7 +100,7 @@ export function createApp(dependencies: AppDependencies): express.Express {
       punkApi: dependencies.punkApi,
       cache: dependencies.cache,
       cacheKey: beerCacheKey,
-      catalogue: dependencies.catalogue ?? createCatalogueService({ punkApi: dependencies.punkApi }),
+      catalogue,
     }),
   );
 
@@ -99,6 +110,13 @@ export function createApp(dependencies: AppDependencies): express.Express {
       store: dependencies.store,
       punkApi: dependencies.punkApi,
       clock: dependencies.clock,
+    }),
+  );
+
+  app.use(
+    '/api/ratings',
+    createRatingsSummaryRouter({
+      store: dependencies.store,
     }),
   );
 

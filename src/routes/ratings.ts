@@ -59,6 +59,44 @@ function validateRatingBody(body: unknown): ValidatedRating {
   return { rating, comments: cleanComments };
 }
 
+export interface RatingsSummaryRouterDeps {
+  store: Pick<AppStore, 'ratingTotals' | 'userRatings'>;
+}
+
+/**
+ * GET /api/ratings/summary — the per-beer count and average across every saved
+ * rating, plus the caller's own latest score, so each catalogue card can show
+ * what the ratings actually say. Not cached: a rating written a second ago is
+ * visible on the very next request.
+ */
+export function createRatingsSummaryRouter(deps: RatingsSummaryRouterDeps): Router {
+  const router = Router();
+
+  router.get('/summary', (req, res, next) => {
+    try {
+      const totals = deps.store.ratingTotals();
+      const mineByBeer = new Map<number, number>();
+      if (req.xUser !== undefined) {
+        for (const mine of deps.store.userRatings(req.xUser)) {
+          mineByBeer.set(mine.beerId, mine.rating);
+        }
+      }
+
+      res.json({
+        totalRatings: totals.reduce((sum, total) => sum + total.count, 0),
+        beers: totals.map((total) => ({
+          ...total,
+          myRating: mineByBeer.get(total.beerId) ?? null,
+        })),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  return router;
+}
+
 /**
  * Task 2 — POST /api/beers/:id/ratings
  * Validates the beer id against the Punk API catalogue and the rating (1-5),

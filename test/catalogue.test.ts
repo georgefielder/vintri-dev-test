@@ -12,6 +12,7 @@ const SOURCES: CatalogueSourceBeer[] = [
     food_pairing: ['Tacos'],
     tagline: 'Hoppy.',
     abv: 6,
+    image: '001.png',
   },
   {
     id: 2,
@@ -21,13 +22,22 @@ const SOURCES: CatalogueSourceBeer[] = [
     food_pairing: [],
     tagline: 'Roasty.',
     abv: 9,
+    image: '002.png',
   },
 ];
+
+const fetchBeerImage = sinon.stub().resolves({
+  contentType: 'image/png',
+  body: new Uint8Array([1, 2, 3]),
+});
 
 describe('catalogue service', () => {
   it('fetches once, derives categories and reports HIT on the second call', async () => {
     const findAllBeers = sinon.stub().resolves(SOURCES);
-    const service = createCatalogueService({ punkApi: { findAllBeers }, ttlMs: 60_000 });
+    const service = createCatalogueService({
+      punkApi: { findAllBeers, fetchBeerImage },
+      ttlMs: 60_000,
+    });
 
     const first = await service.getCatalogue();
 
@@ -60,7 +70,10 @@ describe('catalogue service', () => {
         resolveSources = resolve;
       }),
     );
-    const service = createCatalogueService({ punkApi: { findAllBeers }, ttlMs: 60_000 });
+    const service = createCatalogueService({
+      punkApi: { findAllBeers, fetchBeerImage },
+      ttlMs: 60_000,
+    });
 
     const first = service.getCatalogue();
     const second = service.getCatalogue();
@@ -76,7 +89,10 @@ describe('catalogue service', () => {
     const findAllBeers = sinon.stub();
     findAllBeers.onCall(0).rejects(new Error('upstream down'));
     findAllBeers.onCall(1).resolves(SOURCES);
-    const service = createCatalogueService({ punkApi: { findAllBeers }, ttlMs: 60_000 });
+    const service = createCatalogueService({
+      punkApi: { findAllBeers, fetchBeerImage },
+      ttlMs: 60_000,
+    });
 
     let failed = false;
     try {
@@ -89,5 +105,19 @@ describe('catalogue service', () => {
     const second = await service.getCatalogue();
     expect(second.cache).to.equal('MISS');
     expect(findAllBeers.callCount).to.equal(2);
+  });
+
+  it('passes a beer image through from Punk API using the catalogue\'s filename', async () => {
+    const findAllBeers = sinon.stub().resolves(SOURCES);
+    const image = { contentType: 'image/png', body: new Uint8Array([1, 2, 3]) };
+    const fetchBeerImage = sinon.stub().resolves(image);
+    const service = createCatalogueService({
+      punkApi: { findAllBeers, fetchBeerImage },
+      ttlMs: 60_000,
+    });
+
+    expect(await service.getBeerImage(2)).to.deep.equal(image);
+    expect(fetchBeerImage.calledOnceWithExactly('002.png')).to.equal(true);
+    expect(await service.getBeerImage(999)).to.equal(null);
   });
 });

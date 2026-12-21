@@ -15,6 +15,7 @@ export interface BeerCategories {
 export interface CatalogueBeer extends BeerSummary {
   tagline: string;
   abv: number | null;
+  imageUrl: string | null;
   categories: BeerCategories;
 }
 
@@ -49,4 +50,16 @@ export interface RatingsResponse {
   count: number;
   average: number | null;
   ratings: RatingRecord[];
+}
+
+export interface BeerRatingSummary {
+  beerId: number;
+  count: number;
+  average: number;
+  myRating: number | null;
+}
+
+export interface RatingsSummaryResponse {
+  totalRatings: number;
+  beers: BeerRatingSummary[];
 }

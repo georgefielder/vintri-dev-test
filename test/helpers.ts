@@ -31,11 +31,13 @@ export const CATALOGUE_FIXTURE: CatalogueSourceBeer[] = [
     ...BEER_FIXTURE[0]!,
     tagline: 'Post Modern Classic. Spiky. Tropical. Hoppy.',
     abv: 6,
+    image: '001.png',
   },
   {
     ...BEER_FIXTURE[1]!,
     tagline: 'Post Modern Classic. Spiky. Tropical. Hoppy.',
     abv: 5.4,
+    image: '066.png',
   },
 ];
 
@@ -45,6 +47,7 @@ export interface TestContext {
   findBeersByName: sinon.SinonStub;
   findAllBeers: sinon.SinonStub;
   beerExists: sinon.SinonStub;
+  fetchBeerImage: sinon.SinonStub;
   cache: BeerCache;
   clock: () => Date;
 }
@@ -54,17 +57,18 @@ export function createTestContext(options: { cacheTtlMs?: number } = {}): TestCo
   const findBeersByName = sinon.stub();
   const findAllBeers = sinon.stub();
   const beerExists = sinon.stub();
+  const fetchBeerImage = sinon.stub();
   const cache = new BeerCache(options.cacheTtlMs ?? 60_000);
   const clock = () => FIXED_NOW;
 
   const app = createApp({
     store,
-    punkApi: { findBeersByName, findAllBeers, beerExists },
+    punkApi: { findBeersByName, findAllBeers, beerExists, fetchBeerImage },
     cache,
     clock,
     webDistPath: path.join(tmpdir(), 'vintri-dev-test-no-web-build'),
     logger: { error: sinon.stub() },
   });
 
-  return { app, store, findBeersByName, findAllBeers, beerExists, cache, clock };
+  return { app, store, findBeersByName, findAllBeers, beerExists, fetchBeerImage, cache, clock };
 }

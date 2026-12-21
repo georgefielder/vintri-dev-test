@@ -97,6 +97,7 @@ describe('app wiring', () => {
           findBeersByName: sinon.stub(),
           findAllBeers: sinon.stub(),
           beerExists: sinon.stub(),
+          fetchBeerImage: sinon.stub(),
         },
         cache: new BeerCache(60_000),
         webDistPath: webDist,
