@@ -1,0 +1,17 @@
+# --- vintri-dev-test — temporary private evaluation site, obfuscated host ---------------
+# No Google Analytics and no Search Console, deliberately: this host exists only so the
+# Vintri Technologies dev team can evaluate the exercise, and it is taken down afterwards.
+# The proxy is the single Node process on 127.0.0.1:4185 (vintri-dev-test.service).
+k7m3x9q2.georgefielder.com {
+	# A deploy must be visible immediately: hashed assets immutable, everything else no-store.
+	@hashed path /assets/*
+	@plain not path /assets/*
+	header @plain ?Cache-Control "no-store"
+	header @hashed ?Cache-Control "public, max-age=31536000, immutable"
+	header /robots.txt Cache-Control "no-store"
+	header X-Robots-Tag "noindex, nofollow"
+	redir /index.html / permanent
+	reverse_proxy 127.0.0.1:4185 {
+		header_up X-Real-IP {remote_host}
+	}
+}

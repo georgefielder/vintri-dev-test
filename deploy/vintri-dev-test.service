@@ -1,0 +1,24 @@
+[Unit]
+Description=vintri-dev-test — Punk API beer service (Vintri Staff Software Engineer exercise)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/vintri-dev-test
+ExecStart=/usr/bin/node dist/server.js
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=4185
+Environment=DB_PATH=/var/lib/vintri-dev-test/app.sqlite
+Environment=WEB_DIST_PATH=/opt/vintri-dev-test/web/dist
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/vintri-dev-test
+ProtectHome=true
+PrivateDevices=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,3 @@
+# Temporary private evaluation host — not for search engines.
+User-agent: *
+Disallow: /

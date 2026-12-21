@@ -1,0 +1,45 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install backend
+        run: npm ci
+
+      - name: Typecheck backend
+        run: npm run typecheck
+
+      - name: Unit and integration tests
+        run: npm test
+
+      - name: Build backend
+        run: npm run build
+
+      - name: Install front end
+        working-directory: web
+        run: npm ci
+
+      - name: Build front end
+        working-directory: web
+        run: npm run build
+
+      - name: Install Chromium for e2e
+        run: npx playwright install --with-deps chromium
+
+      - name: End-to-end browser smoke
+        run: |
+          PORT=3000 WEB_DIST_PATH=./web/dist DB_PATH=/tmp/e2e.sqlite node dist/server.js &
+          sleep 2
+          E2E_WRITE=1 npm run test:e2e

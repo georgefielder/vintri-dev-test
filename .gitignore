@@ -1,0 +1,14 @@
+node_modules/
+dist/
+dist-test/
+data/
+*.sqlite
+*.sqlite-*
+.env
+coverage/
+*.log
+.DS_Store
+
+web/node_modules/
+web/dist/
+web/.vite/
