@@ -633,9 +633,15 @@ function maskReviewer(createdBy: string): string {
           </small>
         </div>
 
-        <div v-if="!emailValid" class="state-panel">
-          Enter a valid email to load the catalogue — the middleware requires
-          <code>x-user</code> on every API request.
+        <div v-if="!emailValid" class="state-panel notice" role="status" data-testid="email-required">
+          <i class="pi pi-info-circle" aria-hidden="true"></i>
+          <div>
+            <strong>Enter your email above to load the catalogue.</strong>
+            <span>
+              The middleware requires an <code>x-user</code> header on every API request, so the
+              list stays hidden until there is a valid address.
+            </span>
+          </div>
         </div>
 
         <div v-else-if="catalogueLoading" class="state-panel" data-testid="loading-state">
